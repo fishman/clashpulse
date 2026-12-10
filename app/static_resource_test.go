@@ -1246,3 +1246,22 @@ func TestProxyModeFallbacksKeepRunningModeConsistent(t *testing.T) {
 		t.Fatal("running config changed although the write failed")
 	}
 }
+
+func TestMihomoDebugLogIsOptIn(t *testing.T) {
+	logPath := func(h *staticRuntime) string { return filepath.Join(h.stateDir, "mihomo.log") }
+	off := newStaticRuntime(t)
+	off.activate(t)
+	if _, err := os.Stat(logPath(off)); !os.IsNotExist(err) {
+		t.Fatalf("debug_log off created a log: %v", err)
+	}
+
+	on := newStaticRuntime(t)
+	snapshot := on.service.store.Snapshot()
+	snapshot.Mihomo.DebugLog = true
+	on.service.store.Replace(snapshot)
+	on.activate(t)
+	info, err := os.Stat(logPath(on))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("debug log = %v, %v", info, err)
+	}
+}

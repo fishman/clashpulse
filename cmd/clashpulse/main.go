@@ -18,6 +18,7 @@ import (
 var version = "clashpulse dev"
 
 func main() {
+	app.Version = version
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	actions := cliActions{

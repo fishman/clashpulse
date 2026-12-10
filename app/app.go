@@ -10,6 +10,9 @@ import (
 	"github.com/fishman/notmutt/lib/xdg"
 )
 
+// Version names this build in the Mihomo debug log header; main sets it.
+var Version = "clashpulse dev"
+
 func Run(ctx context.Context) error {
 	configHome, stateHome := xdg.ConfigHome(), xdg.StateHome()
 	if configHome == "" || stateHome == "" {

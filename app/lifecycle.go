@@ -805,6 +805,9 @@ func (s *runtimeService) startProcess(ctx context.Context, capability mihomo.Cap
 	if s.tunCapability(capability) {
 		plan.Env = tunEnviron()
 	}
+	if s.store.Snapshot().Mihomo.DebugLog {
+		plan.LogPath, plan.ClientVersion = filepath.Join(s.stateDir, "mihomo.log"), Version
+	}
 	if err := s.process.Start(s.processCtx, plan); err != nil {
 		return core.WrapActivation(core.ActivationProcessStart, err)
 	}
