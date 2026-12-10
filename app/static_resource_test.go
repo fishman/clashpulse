@@ -1265,3 +1265,32 @@ func TestMihomoDebugLogIsOptIn(t *testing.T) {
 		t.Fatalf("debug log = %v, %v", info, err)
 	}
 }
+
+func TestMihomoDebugLogToggleRestartsRunningMihomo(t *testing.T) {
+	h := newStaticRuntime(t)
+	h.activate(t)
+	logPath := filepath.Join(h.stateDir, "mihomo.log")
+	configPath := filepath.Join(h.configDir, "config.toml")
+	base, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reload := func(extra string) {
+		t.Helper()
+		body := strings.Replace(string(base), "[mihomo]\n", "[mihomo]\n"+extra, 1)
+		if err := config.Write(configPath, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.service.execute(h.ctx, ipc.Command{Kind: ipc.CommandReloadConfiguration}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	startsBefore := len(readStartRecords(t, h.startLog))
+	reload("debug_log = true\n")
+	if got := len(readStartRecords(t, h.startLog)); got != startsBefore+1 {
+		t.Fatalf("enabling debug_log: starts = %d, want %d", got, startsBefore+1)
+	}
+	if _, err := os.Stat(logPath); err != nil {
+		t.Fatalf("enabling debug_log left no log: %v", err)
+	}
+}

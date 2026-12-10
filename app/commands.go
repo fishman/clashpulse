@@ -493,7 +493,13 @@ func (s *runtimeService) applyChange(ctx context.Context, _ config.Change) (resu
 		// A newly requested TUN is activated after commit, so its failure
 		// cannot revert the saved intent.
 		s.tunHold = change.After.Tun.Enabled && !s.tunActive
+		// The log is a start-time attachment, so an otherwise identical config
+		// still needs a new process to open or close it.
+		if change.Before.Mihomo.DebugLog != change.After.Mihomo.DebugLog {
+			s.forceRestart = true
+		}
 		err := s.start(ctx)
+		s.forceRestart = false
 		s.tunHold = false
 		if err != nil {
 			return revert(err)
