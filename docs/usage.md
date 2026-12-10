@@ -66,6 +66,11 @@ Resources work the same way. See [subscriptions and data](sources.html).
 The tray menu picks a node in an active managed `select` group and toggles
 the system proxy.
 
+## Mihomo debug log
+
+Set `debug_log = true` under `[mihomo]` to keep Mihomo's output in
+`~/.local/state/clashpulse/mihomo.log` (5 MB, then one `.1` backup). It contains destination hostnames.
+
 ## TUI
 
 ![TUI Overview](assets/screenshots/tui-overview.svg)
