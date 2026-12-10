@@ -261,3 +261,93 @@ func TestProcessContextCancellationTerminatesGracefully(t *testing.T) {
 	}
 	receivedTerm(t, term)
 }
+
+func echoingBinary(t *testing.T, line string) string {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("fake executable requires POSIX shell")
+	}
+	path := filepath.Join(t.TempDir(), "mihomo")
+	script := fmt.Sprintf("#!/bin/sh\necho %q\necho %q >&2\n", line+" out", line+" err")
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func runToExit(t *testing.T, plan StartPlan) {
+	t.Helper()
+	process := new(Process)
+	if err := process.Start(context.Background(), plan); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-process.Exited():
+	case <-time.After(5 * time.Second):
+		t.Fatal("mihomo did not exit")
+	}
+}
+
+func TestProcessWithoutLogPathCreatesNoLog(t *testing.T) {
+	dir := t.TempDir()
+	runToExit(t, StartPlan{Capability: Capability{Path: echoingBinary(t, "hello")}, ConfigPath: "/tmp/config.yaml"})
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("log dir = %v, %v", entries, err)
+	}
+}
+
+func TestProcessLogCapturesOutputWithHeaderPerStartAndMode0600(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "mihomo.log")
+	plan := StartPlan{
+		Capability: Capability{Path: echoingBinary(t, "dial failed"), Version: "v9.9.9"},
+		ConfigPath: "/tmp/config.yaml", LogPath: logPath, ClientVersion: "clashpulse vtest",
+	}
+	runToExit(t, plan)
+	runToExit(t, plan)
+
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if got := strings.Count(text, "clashpulse vtest; mihomo v9.9.9; "); got != 2 {
+		t.Fatalf("header count = %d, want 2 in %q", got, text)
+	}
+	if strings.Count(text, "dial failed out") != 2 || strings.Count(text, "dial failed err") != 2 {
+		t.Fatalf("output missing in %q", text)
+	}
+	if strings.Contains(text, "/tmp/config.yaml") {
+		t.Fatalf("log leaks config path: %q", text)
+	}
+	if info, err := os.Stat(logPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("log mode = %v, %v", info, err)
+	}
+}
+
+func TestProcessLogRotatesPastLimitKeepingOneBackup(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "mihomo.log")
+	log, err := openLog(logPath, "header")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := []byte(strings.Repeat("x", 1<<20))
+	for range 6 { // 6 MiB crosses the 5 MiB limit once
+		if _, err := log.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := os.Stat(logPath + ".1")
+	if err != nil || backup.Size() < logLimit {
+		t.Fatalf("backup = %v, %v", backup, err)
+	}
+	live, err := os.Stat(logPath)
+	if err != nil || live.Size() >= logLimit || live.Mode().Perm() != 0o600 {
+		t.Fatalf("live = %v, %v", live, err)
+	}
+	if backup.Mode().Perm() != 0o600 {
+		t.Fatalf("backup mode = %v", backup.Mode())
+	}
+}

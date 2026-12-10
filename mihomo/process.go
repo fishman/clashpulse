@@ -16,6 +16,9 @@ type StartPlan struct {
 	Args       []string
 	// Env replaces the child's environment when non-nil.
 	Env []string
+	// LogPath, when set, appends Mihomo's stdout and stderr to that private file.
+	LogPath       string
+	ClientVersion string
 }
 
 // stopGrace lets Mihomo remove its TUN routes, ip rules, and nftables state
@@ -62,14 +65,26 @@ func (p *Process) Start(ctx context.Context, plan StartPlan) error {
 	cmd.Cancel = func() error { return terminate(cmd.Process) }
 	cmd.WaitDelay = p.gracePeriod()
 	cmd.Env = plan.Env
+	var log *rotatingLog
+	if plan.LogPath != "" {
+		header := fmt.Sprintf("--- %s; mihomo %s; %s ---", plan.ClientVersion, plan.Capability.Version, time.Now().Format(time.RFC3339))
+		var err error
+		if log, err = openLog(plan.LogPath, header); err != nil {
+			return fmt.Errorf("start mihomo: open debug log: %w", err)
+		}
+		cmd.Stdout, cmd.Stderr = log, log
+	}
 	if err := cmd.Start(); err != nil {
+		if log != nil {
+			_ = log.Close()
+		}
 		return fmt.Errorf("start mihomo: %w", err)
 	}
 
 	done := make(chan struct{})
 	p.cmd = cmd
 	p.done = done
-	go p.wait(cmd, done)
+	go p.wait(cmd, done, log)
 	return nil
 }
 
@@ -114,8 +129,11 @@ func (p *Process) gracePeriod() time.Duration {
 	return stopGrace
 }
 
-func (p *Process) wait(cmd *exec.Cmd, done chan struct{}) {
+func (p *Process) wait(cmd *exec.Cmd, done chan struct{}, log *rotatingLog) {
 	_ = cmd.Wait()
+	if log != nil {
+		_ = log.Close()
+	}
 
 	p.mu.Lock()
 	if p.cmd == cmd {
