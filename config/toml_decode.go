@@ -17,6 +17,7 @@ type configDoc struct {
 		URLTestTolerance *string `toml:"url_test_tolerance"`
 		MixedPort        *int    `toml:"mixed_port"`
 		Mode             *string `toml:"mode"`
+		DebugLog         *bool   `toml:"debug_log"`
 	} `toml:"mihomo"`
 	Monitor struct {
 		Enabled               *bool    `toml:"enabled"`
@@ -285,6 +286,7 @@ func loadConfig(path string) (Snapshot, error) {
 			URLTestTolerance: urlTestTolerance,
 			MixedPort:        mixedPort,
 			Mode:             mode,
+			DebugLog:         doc.Mihomo.DebugLog != nil && *doc.Mihomo.DebugLog,
 		},
 		Monitor: Monitor{
 			Enabled:               enabled,

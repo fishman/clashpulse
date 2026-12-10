@@ -442,3 +442,26 @@ func TestLoadProxyModeDefaultsToRule(t *testing.T) {
 		t.Fatalf("persisted mode = %q, %v", updated.Mihomo.Mode, err)
 	}
 }
+
+func TestLoadMihomoDebugLogDefaultsOffRoundTripsAndRejectsNonBoolean(t *testing.T) {
+	dir := t.TempDir()
+	if s, err := Load(dir); err != nil || s.Mihomo.DebugLog {
+		t.Fatalf("default debug_log = %v, %v", s.Mihomo.DebugLog, err)
+	}
+	writeFile(t, dir, "config.toml", "[mihomo]\n")
+	current, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if err := PatchSettings(filepath.Join(dir, "config.toml"), current, SettingsPatch{MihomoDebugLog: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Load(dir); err != nil || !s.Mihomo.DebugLog {
+		t.Fatalf("persisted debug_log = %v, %v", s.Mihomo.DebugLog, err)
+	}
+	writeFile(t, dir, "config.toml", "[mihomo]\ndebug_log = \"yes\"\n")
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "debug_log") {
+		t.Fatalf("non-boolean debug_log error = %v", err)
+	}
+}

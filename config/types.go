@@ -39,6 +39,9 @@ type Mihomo struct {
 	MixedPort int
 	// Mode is Mihomo's routing mode, one of core.ProxyModes.
 	Mode string
+	// DebugLog keeps Mihomo stdout and stderr in the private state directory.
+	// It records destination hostnames, so it stays opt-in.
+	DebugLog bool
 }
 
 // DefaultMixedPort is the fixed loopback port used when config.toml sets none.

@@ -62,6 +62,7 @@ type SettingsPatch struct {
 	MihomoURLTestTolerance       *time.Duration
 	MihomoMixedPort              *int
 	MihomoMode                   *string
+	MihomoDebugLog               *bool
 	MonitorEnabled               *bool
 	MonitorTestURL               *string
 	MonitorSwitchPolicy          *string
@@ -121,6 +122,10 @@ func PatchSettings(path string, current Snapshot, patch SettingsPatch) error {
 	if patch.MihomoMode != nil {
 		document.Mihomo.Mode = patch.MihomoMode
 		next.Mihomo.Mode = *patch.MihomoMode
+	}
+	if patch.MihomoDebugLog != nil {
+		document.Mihomo.DebugLog = patch.MihomoDebugLog
+		next.Mihomo.DebugLog = *patch.MihomoDebugLog
 	}
 	if patch.MihomoMixedPort != nil {
 		document.Mihomo.MixedPort = patch.MihomoMixedPort
