@@ -115,7 +115,7 @@ Default keys from `tui/keys.toml`:
 | `clashpulse refresh` | refresh everything and validate the generated config |
 | `clashpulse refresh subscription [id]` | refresh subscriptions |
 | `clashpulse refresh resource [id]` | refresh resources |
-| `clashpulse mihomo-command [--verbose]` | print the shell command that runs Mihomo in the foreground |
+| `clashpulse mihomo-command [--verbose] [--redact]` | print the shell command that runs Mihomo in the foreground |
 
 Without an ID, a command handles every enabled source.
 
@@ -129,6 +129,14 @@ points it at a private 0600 copy with `log-level: debug`; the rendered config is
 not edited. It exits non-zero when there is no active subscription. The ports in
 the config (`mixed-port`, `external-controller`) collide with a running clashpulse
 Mihomo, so stop that one first.
+
+`--redact` renders the same config and writes a copy for sharing to
+`mihomo-redacted.yaml` (0600) instead of printing the run command; it prints that
+path with a note that the copy is not for running. Rule types, group and proxy
+types, and structure stay. Secrets, hosts, IPs, domains, and home paths are
+replaced, and proxy, group, and provider names become stable placeholders
+(`proxy-1`, `group-1`, `provider-1`). Only known structural fields keep their
+value; any other string is redacted. It cannot be combined with `--verbose`.
 
 `activate` reads the file once, validates it, and prints
 `local profile active; press Ctrl-C to stop` when the controller is ready.
