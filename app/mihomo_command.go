@@ -26,29 +26,18 @@ func MihomoCommand(ctx context.Context, verbose bool) (string, error) {
 func MihomoCommandAt(ctx context.Context, configDir, stateDir string, verbose bool) (string, error) {
 	live := filepath.Join(stateDir, "generated.yaml")
 	data, err := os.ReadFile(live)
-	if os.IsNotExist(err) {
-		return "", fmt.Errorf("clashpulse: no generated config yet; clashpulse has not started mihomo")
-	}
-	if err != nil {
-		return "", fmt.Errorf("clashpulse: generated config unavailable")
-	}
-	snapshot, err := config.Load(configDir)
-	if err != nil {
-		return "", fmt.Errorf("clashpulse: configuration is invalid")
-	}
-	selection := mihomo.Selection{Kind: "path", Path: snapshot.Mihomo.Binary}
-	switch snapshot.Mihomo.Binary {
-	case "system", "bundled":
-		selection = mihomo.Selection{Kind: snapshot.Mihomo.Binary}
-	}
-	if selection.Kind == "bundled" {
-		if selection.Path, err = mihomo.InstallBundled(stateDir); err != nil {
-			return "", fmt.Errorf("clashpulse: %w", err)
+	var binary string
+	switch {
+	case err == nil:
+		if binary, err = configuredBinary(configDir, stateDir); err != nil {
+			return "", err
 		}
-	}
-	binary, err := mihomo.Resolve(selection)
-	if err != nil {
-		return "", fmt.Errorf("clashpulse: %w", err)
+	case os.IsNotExist(err):
+		if live, data, binary, err = renderOffline(ctx, configDir, stateDir); err != nil {
+			return "", err
+		}
+	default:
+		return "", fmt.Errorf("clashpulse: generated config unavailable")
 	}
 	if verbose {
 		if live, err = writeDebugCopy(stateDir, data); err != nil {
@@ -59,6 +48,62 @@ func MihomoCommandAt(ctx context.Context, configDir, stateDir string, verbose bo
 	b.WriteString("# Ports in the config (mixed-port, external-controller) collide with a running clashpulse mihomo; stop it first.\n")
 	fmt.Fprintf(&b, "%s -d %s -f %s 2>&1 | tee %s\n", shellQuote(binary), shellQuote(filepath.Join(stateDir, "resources")), shellQuote(live), shellQuote(filepath.Join(stateDir, "mihomo-run.log")))
 	return b.String(), nil
+}
+
+func configuredBinary(configDir, stateDir string) (string, error) {
+	snapshot, err := config.Load(configDir)
+	if err != nil {
+		return "", fmt.Errorf("clashpulse: configuration is invalid")
+	}
+	selection := mihomo.Selection{Kind: "path", Path: snapshot.Mihomo.Binary}
+	switch snapshot.Mihomo.Binary {
+	case "system", "bundled":
+		selection = mihomo.Selection{Kind: snapshot.Mihomo.Binary}
+	}
+	if selection.Kind == "bundled" {
+		path, err := mihomo.InstallBundled(stateDir)
+		if err != nil {
+			return "", fmt.Errorf("clashpulse: %w", err)
+		}
+		selection.Path = path
+	}
+	binary, err := mihomo.Resolve(selection)
+	if err != nil {
+		return "", fmt.Errorf("clashpulse: %w", err)
+	}
+	return binary, nil
+}
+
+// renderOffline renders the active profile through the lifecycle's own render
+// path into mihomo-offline.yaml. Managed resources must already be present: it
+// never downloads, starts Mihomo, or touches the proxy; the binary is only
+// inspected (-v, -t) so capability gating matches a real start.
+func renderOffline(ctx context.Context, configDir, stateDir string) (path string, data []byte, binary string, err error) {
+	s, intent, release, err := openOfflineRuntime(ctx, configDir, stateDir, RefreshOptions{})
+	if err != nil {
+		return "", nil, "", err
+	}
+	defer release()
+	_, profile, err := s.subs.ActiveProfile()
+	if err != nil {
+		return "", nil, "", fmt.Errorf("clashpulse: no generated config and no active subscription; activate a subscription or run clashpulse once")
+	}
+	capability, err := s.selectedCapability(ctx)
+	if err != nil {
+		return "", nil, "", fmt.Errorf("clashpulse: %w", err)
+	}
+	home, paths, err := s.registry.PathsWithHome(intent)
+	if err != nil {
+		return "", nil, "", fmt.Errorf("clashpulse: managed resources are unavailable (run clashpulse refresh): %w", err)
+	}
+	if data, err = s.renderWithHome(ctx, profile, intent, home, paths, capability); err != nil {
+		return "", nil, "", fmt.Errorf("clashpulse: render config: %w", err)
+	}
+	path = filepath.Join(stateDir, "mihomo-offline.yaml")
+	if err := config.Write(path, data); err != nil {
+		return "", nil, "", fmt.Errorf("clashpulse: write offline config: %w", err)
+	}
+	return path, data, capability.Path, nil
 }
 
 // writeDebugCopy keeps the live config untouched; the copy is private state.
