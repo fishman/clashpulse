@@ -90,7 +90,7 @@ nav_order: 3
 
 不带 ID 时处理所有已启用的源。
 
-`mihomo-command` 无需 ClashPulse 正在运行：`generated.yaml` 不存在时，它用当前设置渲染已启用的订阅，写入状态目录中的私有 `mihomo-offline.yaml`（托管资源须已下载），不启动任何进程。`--verbose` 使用 `log-level: debug` 的 0600 私有副本。没有已启用的订阅时以非零状态退出。配置中的端口（`mixed-port`、`external-controller`）会与运行中的 ClashPulse Mihomo 冲突，请先停止它。
+`mihomo-command` 总是用当前设置渲染已启用的订阅，写入状态目录中的私有 `mihomo-command.yaml`，不启动任何进程，因此无论 ClashPulse 是否在运行，输出都相同（托管资源须已下载）。`--verbose` 使用 `log-level: debug` 的 0600 私有副本。没有已启用的订阅时以非零状态退出。配置中的端口（`mixed-port`、`external-controller`）会与运行中的 ClashPulse Mihomo 冲突，请先停止它。
 
 `activate` 只读一次文件，用 Mihomo 校验，控制器就绪后打印 `local profile active; press Ctrl-C to stop`。运行期间 TUI 可以连接。Ctrl-C 停止 Mihomo 并关闭[系统代理](security.html#system-proxy)。源文件从不被修改，错误信息里不会出现它的路径，生成的配置在退出时删除。
 
