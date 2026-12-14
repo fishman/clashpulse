@@ -115,8 +115,17 @@ Default keys from `tui/keys.toml`:
 | `clashpulse refresh` | refresh everything and validate the generated config |
 | `clashpulse refresh subscription [id]` | refresh subscriptions |
 | `clashpulse refresh resource [id]` | refresh resources |
+| `clashpulse mihomo-command [--verbose]` | print the shell command that runs Mihomo in the foreground |
 
 Without an ID, a command handles every enabled source.
+
+`mihomo-command` prints one line, `mihomo -d <home> -f <generated config> 2>&1 | tee <state dir>/mihomo-run.log`,
+with the binary, home, and config clashpulse itself uses and shell-quoted paths.
+Run it to debug connection failures in the foreground. `--verbose` points it at a
+private 0600 copy of the config with `log-level: debug`; the live config is not
+edited. It exits non-zero if clashpulse has not generated a config yet. The ports
+in the config (`mixed-port`, `external-controller`) collide with a running
+clashpulse Mihomo, so stop that one first.
 
 `activate` reads the file once, validates it, and prints
 `local profile active; press Ctrl-C to stop` when the controller is ready.

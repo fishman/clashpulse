@@ -285,3 +285,21 @@ func TestMainlandCLIHelpReadinessAndSafeError(t *testing.T) {
 		t.Fatalf("Chinese safe failure: code=%d stderr=%q", code, stderr.String())
 	}
 }
+
+func TestCLIMihomoCommandPrintsAndFailsNonZero(t *testing.T) {
+	var verboseSeen bool
+	actions := cliActions{mihomoCommand: func(_ context.Context, verbose bool) (string, error) {
+		verboseSeen = verbose
+		return "line\n", nil
+	}}
+	var out, errOut bytes.Buffer
+	if code := runCLI(context.Background(), []string{"clashpulse", "mihomo-command", "--verbose"}, &out, &errOut, actions); code != 0 || out.String() != "line\n" || !verboseSeen {
+		t.Fatalf("code=%d out=%q verbose=%v err=%q", code, out.String(), verboseSeen, errOut.String())
+	}
+	actions.mihomoCommand = func(context.Context, bool) (string, error) { return "", errors.New("no generated config") }
+	out.Reset()
+	errOut.Reset()
+	if code := runCLI(context.Background(), []string{"clashpulse", "mihomo-command"}, &out, &errOut, actions); code == 0 || out.Len() != 0 || !strings.Contains(errOut.String(), "no generated config") {
+		t.Fatalf("code=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+}

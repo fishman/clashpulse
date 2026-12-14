@@ -192,3 +192,15 @@ other = "ClashPulse：服务已关闭连接"
 
 ["kept last good version %s"]
 other = "已保留上一个可用版本 %s"
+
+["print the command that runs mihomo in the foreground with the generated config"]
+other = "打印用生成配置在前台运行 mihomo 的命令"
+
+["use a private copy of the config with log-level debug"]
+other = "使用 log-level 为 debug 的私有配置副本"
+
+["mihomo-command takes no arguments"]
+other = "mihomo-command 不接受参数"
+
+["clashpulse: mihomo-command is unavailable"]
+other = "ClashPulse：mihomo-command 不可用"

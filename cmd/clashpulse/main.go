@@ -23,7 +23,7 @@ func main() {
 	defer stop()
 	actions := cliActions{
 		run: app.Run, desktop: runDesktop, tui: func(ctx context.Context) error { return tui.Run(ctx, "") },
-		activateFile: app.RunFile,
+		activateFile: app.RunFile, mihomoCommand: app.MihomoCommand,
 		refresh: func(ctx context.Context, kind, id string, show bool) error {
 			if handled, err := serviceRefresh(ctx, ipc.DefaultEndpoint(), kind, id, show); handled {
 				return err

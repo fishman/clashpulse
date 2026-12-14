@@ -86,6 +86,7 @@ nav_order: 3
 | `clashpulse refresh` | 刷新全部并校验生成的配置 |
 | `clashpulse refresh subscription [id]` | 刷新订阅 |
 | `clashpulse refresh resource [id]` | 刷新资源 |
+| `clashpulse mihomo-command [--verbose]` | 打印在前台运行 Mihomo 的 shell 命令 |
 
 不带 ID 时处理所有已启用的源。
 

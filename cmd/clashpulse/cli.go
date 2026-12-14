@@ -22,6 +22,8 @@ type cliActions struct {
 	refresh      func(context.Context, string, string, bool) error
 	download     func(context.Context, string, bool) error
 	activateFile func(context.Context, string, func() error) error
+	// mihomoCommand returns the foreground Mihomo run line; it starts nothing.
+	mihomoCommand func(context.Context, bool) (string, error)
 }
 
 func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer, actions cliActions) int {
@@ -144,6 +146,22 @@ func newCLICommand(stdout, stderr io.Writer, actions cliActions) *cli.Command {
 				}
 				return nil
 			}},
+			{Name: "mihomo-command", Usage: localize.T("print the command that runs mihomo in the foreground with the generated config"),
+				Flags: []cli.Flag{&cli.BoolFlag{Name: "verbose", Usage: localize.T("use a private copy of the config with log-level debug")}},
+				Action: func(ctx context.Context, command *cli.Command) error {
+					if command.Args().Len() != 0 {
+						return errors.New(localize.T("mihomo-command takes no arguments"))
+					}
+					if actions.mihomoCommand == nil {
+						return errors.New(localize.T("clashpulse: mihomo-command is unavailable"))
+					}
+					text, err := actions.mihomoCommand(ctx, command.Bool("verbose"))
+					if err != nil {
+						return err
+					}
+					_, err = io.WriteString(command.Root().Writer, text)
+					return err
+				}},
 			refresh,
 			download,
 		},
