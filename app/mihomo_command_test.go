@@ -87,7 +87,7 @@ func commandSetup(t *testing.T) (configDir, stateDir, calls string) {
 func TestMihomoCommandRendersOneWayWithoutStartingMihomo(t *testing.T) {
 	configDir, stateDir, calls := commandSetup(t)
 	rendered := filepath.Join(stateDir, "mihomo-command.yaml")
-	got, err := MihomoCommandAt(t.Context(), configDir, stateDir, false)
+	got, err := MihomoCommandAt(t.Context(), configDir, stateDir, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestMihomoCommandRendersOneWayWithoutStartingMihomo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stateDir, "generated.yaml"), []byte("log-level: info\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	again, err := MihomoCommandAt(t.Context(), configDir, stateDir, false)
+	again, err := MihomoCommandAt(t.Context(), configDir, stateDir, false, false)
 	if err != nil || again != got {
 		t.Fatalf("output differs with generated.yaml present: %v\n%s\n%s", err, got, again)
 	}
@@ -119,7 +119,7 @@ func TestMihomoCommandRendersOneWayWithoutStartingMihomo(t *testing.T) {
 	}
 	// Verbose copies the render with log-level debug; the render itself never
 	// carries it, so it stays what mihomo-command rendered.
-	got, err = MihomoCommandAt(t.Context(), configDir, stateDir, true)
+	got, err = MihomoCommandAt(t.Context(), configDir, stateDir, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +132,52 @@ func TestMihomoCommandRendersOneWayWithoutStartingMihomo(t *testing.T) {
 
 func TestMihomoCommandWithoutActiveProfile(t *testing.T) {
 	configDir, stateDir := commandDirs(t)
-	_, err := MihomoCommandAt(t.Context(), configDir, stateDir, false)
+	_, err := MihomoCommandAt(t.Context(), configDir, stateDir, false, false)
 	if err == nil || !strings.Contains(err.Error(), "no active subscription") {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "mihomo-command.yaml")); !os.IsNotExist(err) {
 		t.Fatal("file written without a profile")
+	}
+}
+
+func TestMihomoCommandRedactWritesShareableCopy(t *testing.T) {
+	configDir, stateDir, calls := commandSetup(t)
+	live := filepath.Join(stateDir, "generated.yaml")
+	if err := os.WriteFile(live, []byte("log-level: info\nsecret: live-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := MihomoCommandAt(t.Context(), configDir, stateDir, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	redacted := filepath.Join(stateDir, "mihomo-redacted.yaml")
+	info, err := os.Stat(redacted)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("redacted file: %v %v", info, err)
+	}
+	if dir, _ := os.Stat(stateDir); dir.Mode().Perm() != 0o700 {
+		t.Fatalf("state dir mode = %v", dir.Mode().Perm())
+	}
+	if !strings.Contains(got, redacted) || strings.Contains(got, " -f ") || strings.Contains(got, "tee") || !strings.Contains(got, "not for running") {
+		t.Fatalf("output = %s", got)
+	}
+	data, _ := os.ReadFile(redacted)
+	for _, secret := range []string{"hunter2", "node.example.com", "00000000-0000", "token-abc", "live-secret"} {
+		if bytes.Contains(data, []byte(secret)) || strings.Contains(got, secret) {
+			t.Fatalf("redacted copy leaks %q", secret)
+		}
+	}
+	if !bytes.Contains(data, []byte("type: trojan")) {
+		t.Fatalf("structure lost:\n%s", data)
+	}
+	if after, _ := os.ReadFile(live); string(after) != "log-level: info\nsecret: live-secret\n" {
+		t.Fatal("live config modified")
+	}
+	if rendered, _ := os.ReadFile(filepath.Join(stateDir, "mihomo-command.yaml")); !bytes.Contains(rendered, []byte("hunter2")) {
+		t.Fatal("rendered file was redacted in place")
+	}
+	if _, err := os.Stat(calls); !os.IsNotExist(err) {
+		t.Fatal("mihomo was run")
 	}
 }

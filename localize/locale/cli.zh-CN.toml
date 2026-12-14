@@ -204,3 +204,6 @@ other = "mihomo-command 不接受参数"
 
 ["clashpulse: mihomo-command is unavailable"]
 other = "ClashPulse：mihomo-command 不可用"
+
+["write a redacted copy of the config for sharing instead of the run command"]
+other = "写出用于分享的脱敏配置副本，而不是运行命令"

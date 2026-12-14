@@ -3,28 +3,36 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/fishman/clashpulse/config"
+	"github.com/fishman/clashpulse/mihomo"
 	"github.com/fishman/notmutt/lib/xdg"
 	"gopkg.in/yaml.v3"
 )
 
 // MihomoCommand prints a foreground Mihomo run line for the active generated
 // configuration. It starts nothing and never prints config contents.
-func MihomoCommand(ctx context.Context, verbose bool) (string, error) {
+func MihomoCommand(ctx context.Context, verbose, redact bool) (string, error) {
 	configHome, stateHome := xdg.ConfigHome(), xdg.StateHome()
 	if configHome == "" || stateHome == "" {
 		return "", fmt.Errorf("clashpulse: cannot resolve private configuration and state directories")
 	}
-	return MihomoCommandAt(ctx, filepath.Join(configHome, "clashpulse"), filepath.Join(stateHome, "clashpulse"), verbose)
+	return MihomoCommandAt(ctx, filepath.Join(configHome, "clashpulse"), filepath.Join(stateHome, "clashpulse"), verbose, redact)
 }
 
-func MihomoCommandAt(ctx context.Context, configDir, stateDir string, verbose bool) (string, error) {
+func MihomoCommandAt(ctx context.Context, configDir, stateDir string, verbose, redact bool) (string, error) {
 	live, data, binary, err := renderCommandConfig(ctx, configDir, stateDir)
 	if err != nil {
 		return "", err
+	}
+	if redact {
+		if verbose {
+			return "", fmt.Errorf("clashpulse: --redact and --verbose cannot be combined")
+		}
+		return writeRedactedCopy(stateDir, data)
 	}
 	if verbose {
 		if live, err = writeDebugCopy(stateDir, data); err != nil {
@@ -67,6 +75,21 @@ func renderCommandConfig(ctx context.Context, configDir, stateDir string) (path 
 		return "", nil, "", fmt.Errorf("clashpulse: write rendered config: %w", err)
 	}
 	return path, data, capability.Path, nil
+}
+
+// writeRedactedCopy writes the shareable copy and prints only its path; the
+// redacted file is for sharing, so no run command points at it.
+func writeRedactedCopy(stateDir string, data []byte) (string, error) {
+	home, _ := os.UserHomeDir()
+	out, err := mihomo.Redact(data, home)
+	if err != nil {
+		return "", fmt.Errorf("clashpulse: redact config: %w", err)
+	}
+	path := filepath.Join(stateDir, "mihomo-redacted.yaml")
+	if err := config.Write(path, out); err != nil {
+		return "", fmt.Errorf("clashpulse: write redacted config: %w", err)
+	}
+	return fmt.Sprintf("%s\n# redacted copy for sharing, not for running\n", shellQuote(path)), nil
 }
 
 // writeDebugCopy keeps the live config untouched; the copy is private state.
