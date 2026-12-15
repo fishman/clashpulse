@@ -64,9 +64,9 @@ func TestRenderProbesForServicesWithoutSteadyStream(t *testing.T) {
 	if listeners, err := ProbeListeners(out); err != nil || len(listeners) != ProbeSlots || listeners[3].Port != 17894 {
 		t.Fatalf("listeners = %+v, %v", listeners, err)
 	}
-	out, err = Render(profile, servicesIntent(false), nil, probeListener, Capability{SupportsPinnedListener: true})
+	out, err = Render(profile, servicesIntent(false), nil, probeListener, Capability{})
 	if err != nil || strings.Contains(string(out), "clashpulse-probe") {
-		t.Fatalf("probes rendered for a disabled service: %v", err)
+		t.Fatalf("probes rendered for a disabled service on a binary without pinned listeners: %v", err)
 	}
 	_, err = Render(profile, servicesIntent(true), nil, probeListener, Capability{})
 	var missing *CapabilityError

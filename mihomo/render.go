@@ -107,7 +107,7 @@ func RenderWithGroups(profile []byte, intent config.Snapshot, paths ManagedPaths
 			}
 		}
 	}
-	if NeedsProbes(intent) {
+	if UsesProbes(intent, capability) {
 		if !capability.SupportsPinnedListener {
 			resource := "services"
 			if intent.Monitor.SwitchPolicy == monitor.SwitchSteadyStream {

@@ -621,11 +621,19 @@ func TestRenderAddsProbePoolOnlyWhenNeeded(t *testing.T) {
 			t.Fatalf("slot %d listener = %v", slot, listener)
 		}
 	}
+	// Download probes work under every policy, so the pool follows the binary.
 	var intent config.Snapshot
 	intent.Monitor.SwitchPolicy = monitor.SwitchLowestLatency
 	out, err = Render(profile, intent, nil, probeListener, capability)
+	if err != nil || !bytes.Contains(out, []byte("clashpulse-probe")) {
+		t.Fatalf("lowest_latency did not render the probes: %v", err)
+	}
+	out, err = Render(profile, intent, nil, probeListener, Capability{})
 	if err != nil || bytes.Contains(out, []byte("clashpulse-probe")) {
-		t.Fatalf("lowest_latency without services rendered the probes: %v", err)
+		t.Fatalf("binary without pinned listeners: %v", err)
+	}
+	if UsesProbes(intent, Capability{}) || !UsesProbes(intent, capability) || !UsesProbes(steadyIntent(), Capability{}) {
+		t.Fatal("UsesProbes does not follow capability and requirement")
 	}
 }
 

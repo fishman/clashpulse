@@ -162,8 +162,8 @@ func TestSteadyStreamRendersReuseTheListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if service.probes != nil || strings.Contains(string(plain), "clashpulse-probe") {
-		t.Fatal("lowest_latency render kept the stream probe listener")
+	if !slices.Equal(service.probes, listeners) || string(plain) != string(first) {
+		t.Fatal("a policy change moved the stream probe listener")
 	}
 }
 
@@ -194,32 +194,31 @@ func TestAutomaticSteadySwitchRecordsStreamEvidence(t *testing.T) {
 	}
 }
 
-// The listener and group only exist in the generated config, so a runtime
-// policy change into or out of steady_stream must re-render and restart.
-func TestSwitchPolicyChangeRendersStreamProbe(t *testing.T) {
+// The stream probe listener exists under every policy while Mihomo runs, and
+// is gone once it stops.
+func TestStreamProbeListenerFollowsRunningState(t *testing.T) {
 	h := newStaticRuntime(t)
 	h.activate(t)
-	if strings.Contains(string(h.service.generated), "clashpulse-probe") || h.service.probes != nil {
-		t.Fatal("lowest_latency runtime has a stream probe")
+	for _, policy := range []string{monitor.SwitchLowestLatency, monitor.SwitchSteadyStream, monitor.SwitchFailover} {
+		if h.service.snapshot.Monitor.SwitchPolicy != policy {
+			if err := h.service.patchSettings(h.ctx, &ipc.ConfigPatch{MonitorSwitchPolicy: &policy}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		listeners, err := mihomo.ProbeListeners(h.service.generated)
+		if err != nil || len(listeners) != mihomo.ProbeSlots || !slices.Equal(h.service.probes, listeners) || h.service.probePool == nil {
+			t.Fatalf("%s runtime listeners = %+v, %v; service holds %+v", policy, listeners, err, h.service.probes)
+		}
 	}
-	steady := monitor.SwitchSteadyStream
-	if err := h.service.patchSettings(h.ctx, &ipc.ConfigPatch{MonitorSwitchPolicy: &steady}); err != nil {
+	if err := h.service.stop(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	listeners, err := mihomo.ProbeListeners(h.service.generated)
-	if err != nil || len(listeners) != mihomo.ProbeSlots || !slices.Equal(h.service.probes, listeners) {
-		t.Fatalf("steady_stream runtime listeners = %+v, %v; service holds %+v", listeners, err, h.service.probes)
-	}
-	lowest := monitor.SwitchLowestLatency
-	if err := h.service.patchSettings(h.ctx, &ipc.ConfigPatch{MonitorSwitchPolicy: &lowest}); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(h.service.generated), "clashpulse-probe") || h.service.probes != nil {
-		t.Fatal("leaving steady_stream kept the stream probe")
+	if h.service.probePool != nil {
+		t.Fatal("stopped runtime keeps a probe pool")
 	}
 }
 
-func TestStreamProbeCommandReachesSchedulerOrExplainsPolicy(t *testing.T) {
+func TestStreamProbeCommandReachesSchedulerUnderAnyPolicy(t *testing.T) {
 	// Both the persistent issue and the activity log must name the reason.
 	streamFailure := func(service *runtimeService) (issue, diagnostic string) {
 		for _, entry := range service.snapshot.Errors {
@@ -238,7 +237,8 @@ func TestStreamProbeCommandReachesSchedulerOrExplainsPolicy(t *testing.T) {
 		policy string
 		issue  string
 	}{
-		{monitor.SwitchLowestLatency, "steady-stream probing is not enabled"},
+		{monitor.SwitchLowestLatency, ""},
+		{monitor.SwitchFailover, ""},
 		{monitor.SwitchSteadyStream, ""},
 	} {
 		service := newBareRuntimeForTest(t)

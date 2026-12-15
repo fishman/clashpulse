@@ -106,7 +106,7 @@ func (s *runtimeService) renderGroupsWithHome(ctx context.Context, profile []byt
 	// The listeners are reused across renders so an unchanged intent renders the
 	// same bytes and a reload does not restart Mihomo.
 	var listeners []mihomo.ProbeListener
-	if mihomo.NeedsProbes(intent) {
+	if mihomo.UsesProbes(intent, capability) {
 		listeners = s.probes
 		if len(listeners) == 0 {
 			var err error
@@ -1102,7 +1102,7 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 	if s.monitor == nil {
 		policy := monitorPolicy(settings)
 		var streamer monitor.StreamProber
-		if policy.SwitchPolicy == monitor.SwitchSteadyStream && s.probePool != nil {
+		if s.probePool != nil {
 			streamer = streamProber{pool: s.probePool}
 		}
 		s.monitor, err = monitor.NewScheduler(policy, s.controller, streamer, s.offerBatch)

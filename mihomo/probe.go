@@ -38,8 +38,8 @@ type ProbeListener struct {
 	Username, Password string
 }
 
-// NeedsProbes reports whether intent measures through the probe pool.
-func NeedsProbes(intent config.Snapshot) bool {
+// probesRequired reports whether intent cannot work without the probe pool.
+func probesRequired(intent config.Snapshot) bool {
 	if intent.Monitor.SwitchPolicy == monitor.SwitchSteadyStream {
 		return true
 	}
@@ -49,6 +49,13 @@ func NeedsProbes(intent config.Snapshot) bool {
 		}
 	}
 	return false
+}
+
+// UsesProbes reports whether the render includes the probe pool: always when
+// the binary can pin listeners, so a download probe works under every switch
+// policy, and otherwise only where intent requires it (which then fails).
+func UsesProbes(intent config.Snapshot, capability Capability) bool {
+	return capability.SupportsPinnedListener || probesRequired(intent)
 }
 
 // ProbePool leases the probe slots. A lease pins its slot's group to one node
