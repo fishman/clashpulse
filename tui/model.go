@@ -1609,6 +1609,10 @@ func (m Model) activate() (Model, *ipc.Command, bool) {
 			m.Notice = localize.T("Mihomo selects members of this group.")
 			return m, nil, false
 		}
+		if m.groupNotRunning(row.groupID) {
+			m.Notice = localize.T("Mihomo is not running; selection is available once it starts")
+			return m, nil, false
+		}
 		return m, &ipc.Command{Kind: ipc.CommandSelectGroup, GroupID: row.groupID, ChoiceID: row.choiceID}, false
 	case rowSettingMonitor:
 		return m.openMonitorModal(row.monitor), nil, false
@@ -1645,6 +1649,15 @@ func (m Model) focusedGroupID() string {
 		return row.groupID
 	}
 	return m.groupID
+}
+
+func (m Model) groupNotRunning(groupID string) bool {
+	for _, group := range m.snapshot.Snapshot.Groups {
+		if group.ID == groupID {
+			return group.NotRunning
+		}
+	}
+	return false
 }
 
 func (m Model) managedSelector(groupID string) bool {

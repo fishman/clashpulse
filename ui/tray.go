@@ -177,7 +177,7 @@ func (d *desktopUI) trayMenu(snapshot core.Snapshot) *fyne.Menu {
 			measurement := trayProxyMeasurementOf(snapshot, groupID, id)
 			item := fyne.NewMenuItem(fmt.Sprintf(localize.T("%s - %s"), name, measurement.text), func() { d.enqueue(ipc.Command{Kind: ipc.CommandSelectGroup, GroupID: groupID, ChoiceID: id}) })
 			item.Checked = id == group.Selected
-			item.Disabled = !d.connected
+			item.Disabled = !d.connected || group.NotRunning
 			ordered = append(ordered, trayProxyChoice{item: item, rank: measurement.rank, latency: measurement.latency})
 		}
 		// SliceStable keeps the profile's own order between equal measurements.

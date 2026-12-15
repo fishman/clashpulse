@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2/test"
 
 	"github.com/fishman/clashpulse/core"
+	"github.com/fishman/clashpulse/ipc"
 	"github.com/fishman/clashpulse/localize"
 )
 
@@ -309,4 +310,27 @@ type proxyRowText struct{ name, detail, state, badge string }
 func proxyRowCells(row fyne.CanvasObject) proxyRowText {
 	item := listItem[proxyItem](row)
 	return proxyRowText{item.name.Text, item.detail.Text, item.state.Text, item.badge.text.Text}
+}
+
+func TestNotRunningGroupDisablesPickerAndSendsNothing(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	var sent []ipc.Command
+	page := newProxyPage(func(c ipc.Command) { sent = append(sent, c) })
+	page.update(core.Snapshot{
+		Groups:  []core.GroupSnapshot{{ID: "g1", Type: "select", NotRunning: true, Proxies: []string{"p1"}}},
+		Proxies: []core.ProxySnapshot{{GroupID: "g1", ID: "p1", Label: "node-a"}},
+	})
+	row := page.list.CreateItem()
+	page.list.UpdateItem(0, row)
+	if got := proxyRowCells(row); got.badge != localize.T("not running") {
+		t.Fatalf("badge = %q", got.badge)
+	}
+	if page.groupMode.Text != localize.T("Mihomo is not running; selection is available once it starts") {
+		t.Fatalf("mode text = %q", page.groupMode.Text)
+	}
+	page.list.Select(0)
+	if len(sent) != 0 {
+		t.Fatalf("select command sent while not running: %+v", sent)
+	}
 }

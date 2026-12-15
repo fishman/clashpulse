@@ -1037,3 +1037,9 @@ other = "上次切换：检测持续失败"
 
 ["service.last-switch.exhausted"]
 other = "未找到可用节点"
+
+["not running"]
+other = "未运行"
+
+["Mihomo is not running; selection is available once it starts"]
+other = "Mihomo 未运行；启动后才能选择"

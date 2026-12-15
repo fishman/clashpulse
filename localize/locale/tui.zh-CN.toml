@@ -1086,3 +1086,6 @@ other = "切换所选服务的自动切换"
 
 ["check selected service now"]
 other = "立即检测所选服务"
+
+["Mihomo is not running; selection is available once it starts"]
+other = "Mihomo 未运行；启动后才能选择"

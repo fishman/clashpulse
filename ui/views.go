@@ -128,7 +128,11 @@ func newProxyPage(send sendIntent) *proxyPage {
 				setLabel(item.state, "")
 				item.dot.set(theme.ColorNameSeparator)
 			}
-			item.badge.set(latencyBadge(proxy, p.snapshot.Monitor))
+			if p.notRunning() {
+				item.badge.set(localize.T("not running"), theme.ColorNamePlaceHolder)
+			} else {
+				item.badge.set(latencyBadge(proxy, p.snapshot.Monitor))
+			}
 			setText(item.detail, joinNonEmpty(proxy.StabilityLabel(), proxy.StreamLabel()))
 			// Border sizes the status column once; relayout only when the
 			// badge or state text changed its width.
@@ -138,7 +142,7 @@ func newProxyPage(send sendIntent) *proxyPage {
 		},
 	)
 	p.list.OnSelected = func(id widget.ListItemID) {
-		if id >= 0 && id < len(p.choices) && p.selectedGroupID != "" && p.managedSelector() {
+		if id >= 0 && id < len(p.choices) && p.selectedGroupID != "" && p.managedSelector() && !p.notRunning() {
 			p.send(ipc.Command{Kind: ipc.CommandSelectGroup, GroupID: p.selectedGroupID, ChoiceID: p.choices[id]})
 		}
 	}
@@ -194,7 +198,11 @@ func (p *proxyPage) updateSelectedGroup() {
 		p.automation.SetChecked(false)
 	}
 	p.refreshing = false
-	if p.managedSelector() {
+	if p.notRunning() {
+		p.groupMode.SetText(localize.T("Mihomo is not running; selection is available once it starts"))
+		p.automation.Disable()
+		p.probe.Disable()
+	} else if p.managedSelector() {
 		p.groupMode.SetText(localize.T("Manual selection and health probes are available"))
 		p.automation.Enable()
 		p.probe.Enable()
@@ -231,6 +239,12 @@ func (p *proxyPage) selectedGroup() *core.GroupSnapshot {
 		}
 	}
 	return nil
+}
+
+// notRunning reports a group read from the profile: Mihomo cannot switch it yet.
+func (p *proxyPage) notRunning() bool {
+	group := p.selectedGroup()
+	return group != nil && group.NotRunning
 }
 
 func (p *proxyPage) managedSelector() bool {
