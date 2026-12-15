@@ -109,7 +109,9 @@ Default keys from `tui/keys.toml`:
 
 | command | action |
 | --- | --- |
-| `clashpulse [gui]` | run the GUI |
+| `clashpulse` | auto-pick: TUI on a terminal, else the GUI |
+| `clashpulse gui` | run the GUI |
+| `clashpulse daemon` | run the service without a window |
 | `clashpulse tui` | attach the TUI |
 | `clashpulse version` | print the version |
 | `clashpulse activate <profile.yaml>` | run a local profile until Ctrl-C |
@@ -120,6 +122,13 @@ Default keys from `tui/keys.toml`:
 | `clashpulse mihomo-command [--verbose] [--redact]` | print the shell command that runs Mihomo in the foreground |
 
 Without an ID, a command handles every enabled source.
+
+A bare `clashpulse` shows the running window if there is one, attaches the TUI
+to a running daemon, and otherwise starts the service with the TUI when stdin
+and stdout are terminals, or the GUI when they are not. Without a terminal and
+with only a daemon running it prints one line and exits non-zero. `gui`, `tui`,
+`daemon`, and `activate` always do what they say; a second `gui` shows the
+existing window.
 
 `mihomo-command` prints one line, `mihomo -d <home> -f <config> 2>&1 | tee <state dir>/mihomo-run.log`,
 with the binary and home clashpulse itself uses and shell-quoted paths. It always

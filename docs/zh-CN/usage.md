@@ -78,7 +78,9 @@ nav_order: 3
 
 | 命令 | 作用 |
 | --- | --- |
-| `clashpulse [gui]` | 运行 GUI |
+| `clashpulse` | 自动选择：终端里用 TUI，否则用 GUI |
+| `clashpulse gui` | 运行 GUI |
+| `clashpulse daemon` | 无窗口运行服务 |
 | `clashpulse tui` | 连接 TUI |
 | `clashpulse version` | 打印版本 |
 | `clashpulse activate <profile.yaml>` | 运行本地配置，直到 Ctrl-C |
