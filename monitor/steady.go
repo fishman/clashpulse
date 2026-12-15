@@ -39,7 +39,7 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 	interrupted := selected.Samples - selected.Completed + latencyFailures(policy, state, latency, state.Selected)
 	latencyByProxy := latencyMedians(policy, state, latency)
 	if interrupted < policy.MaxFailures {
-		qualified := fasterCandidates(state, windows, selected, latencyByProxy)
+		qualified := fasterCandidates(state, windows, latencyByProxy)
 		streaks := make(map[string]int, len(qualified))
 		best := ""
 		for _, proxy := range qualified {
@@ -126,17 +126,23 @@ func latencyMedians(policy Policy, state GroupState, latency []Sample) map[strin
 }
 
 // fasterCandidates lists, fastest first, the nodes with no interruption and
-// enough completed pulls whose median throughput beats a measured selected
-// node by SteadySpeedGainPercent; ties go to lower latency, then name.
-func fasterCandidates(state GroupState, windows map[string][]StreamSample, selected StreamStability, latencyByProxy map[string]time.Duration) []string {
-	if selected.MedianThroughput <= 0 {
-		return nil
-	}
+// enough completed pulls whose median throughput beats the selected node's by
+// SteadySpeedGainPercent; ties go to lower latency, then name. Each node is
+// compared with the selected node over the same number of most recent pulls,
+// so a node with fewer pulls is never judged against a longer, different mix.
+func fasterCandidates(state GroupState, windows map[string][]StreamSample, latencyByProxy map[string]time.Duration) []string {
+	selectedWindow := windows[state.Selected]
 	stats := make(map[string]StreamStability)
 	var out []string
 	for _, proxy := range state.Proxies {
-		st := MeasureStreams(proxy, windows[proxy], 0)
-		if proxy == state.Selected || st.Completed < SteadyMinCompletedPulls || st.Samples != st.Completed ||
+		window := windows[proxy]
+		n := min(len(selectedWindow), len(window))
+		if proxy == state.Selected || n < SteadyMinCompletedPulls {
+			continue
+		}
+		selected := MeasureStreams(state.Selected, selectedWindow[len(selectedWindow)-n:], 0)
+		st := MeasureStreams(proxy, window[len(window)-n:], 0)
+		if selected.MedianThroughput <= 0 || st.Completed < SteadyMinCompletedPulls || st.Samples != st.Completed ||
 			st.MedianThroughput*100 < selected.MedianThroughput*(100+SteadySpeedGainPercent) {
 			continue
 		}

@@ -313,3 +313,31 @@ func TestDecideSteadySpeedNeedsConsecutiveRounds(t *testing.T) {
 		t.Fatalf("after reset the next qualifying round switched: %+v", d)
 	}
 }
+
+// Nodes with different pull counts are compared over the same recent window.
+func TestDecideSteadySpeedComparesOverTheSameWindow(t *testing.T) {
+	policy := steadyPolicy()
+	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
+	older := speedPulls("alpha", 800, ok3...)
+	newer := speedPulls("alpha", 300, StreamSuccess, StreamSuccess)
+	for i := range newer {
+		newer[i].FinishedAt = time.Unix(int64(300+i), 0)
+	}
+	// Selected: five pulls, the latest three at [800, 300, 300] KB/s (median 300).
+	selected := append(older, newer...)
+	candidate := speedPulls("beta", 520, ok3...)
+	state := confirmed(testGroup(), "beta")
+	d := DecideSteady(policy, state, nil, map[string][]StreamSample{"alpha": selected, "beta": candidate}, time.Unix(400, 0))
+	if !d.Switch || d.New != "beta" {
+		t.Fatalf("520 KB/s vs the same three-pull window (300 KB/s) did not switch: %+v", d)
+	}
+	// Over its whole five pulls the selected median is 800: the old comparison
+	// would have refused. Now make the latest three fast: no switch.
+	fastLate := append(speedPulls("alpha", 300, StreamSuccess, StreamSuccess), speedPulls("alpha", 800, ok3...)...)
+	for i := range fastLate {
+		fastLate[i].FinishedAt = time.Unix(int64(100+i), 0)
+	}
+	if d = DecideSteady(policy, state, nil, map[string][]StreamSample{"alpha": fastLate, "beta": candidate}, time.Unix(400, 0)); d.Switch {
+		t.Fatalf("switched against a recently faster selected node: %+v", d)
+	}
+}
