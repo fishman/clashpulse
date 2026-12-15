@@ -39,16 +39,19 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 	interrupted := selected.Samples - selected.Completed + latencyFailures(policy, state, latency, state.Selected)
 	latencyByProxy := latencyMedians(policy, state, latency)
 	if interrupted < policy.MaxFailures {
-		if best := fasterCandidate(state, windows, selected, latencyByProxy); best != "" {
-			rounds := 1
-			if state.SpeedCandidate == best {
-				rounds = state.SpeedRounds + 1
+		qualified := fasterCandidates(state, windows, selected, latencyByProxy)
+		streaks := make(map[string]int, len(qualified))
+		best := ""
+		for _, proxy := range qualified {
+			streaks[proxy] = state.SpeedStreaks[proxy] + 1
+			if best == "" && streaks[proxy] >= SteadySpeedRounds {
+				best = proxy
 			}
-			if rounds >= SteadySpeedRounds {
-				return steadySwitch(decision, state, windows, latency, best, ReasonSteadierSpeed)
-			}
-			decision.SpeedCandidate, decision.SpeedRounds = best, rounds
 		}
+		if best != "" {
+			return steadySwitch(decision, state, windows, latency, best, ReasonSteadierSpeed)
+		}
+		decision.SpeedStreaks = streaks
 		if selected.Samples > 0 {
 			decision.Reason = ReasonSelectedStreamsHealthy
 		}
@@ -122,27 +125,28 @@ func latencyMedians(policy Policy, state GroupState, latency []Sample) map[strin
 	return medians
 }
 
-// fasterCandidate picks, among nodes with no interruption and enough completed
-// pulls, the one whose median throughput beats a measured selected node by
-// SteadySpeedGainPercent; ties go to lower latency, then name. "" means none.
-func fasterCandidate(state GroupState, windows map[string][]StreamSample, selected StreamStability, latencyByProxy map[string]time.Duration) string {
+// fasterCandidates lists, fastest first, the nodes with no interruption and
+// enough completed pulls whose median throughput beats a measured selected
+// node by SteadySpeedGainPercent; ties go to lower latency, then name.
+func fasterCandidates(state GroupState, windows map[string][]StreamSample, selected StreamStability, latencyByProxy map[string]time.Duration) []string {
 	if selected.MedianThroughput <= 0 {
-		return ""
+		return nil
 	}
-	var best string
-	var bestStats StreamStability
+	stats := make(map[string]StreamStability)
+	var out []string
 	for _, proxy := range state.Proxies {
-		stats := MeasureStreams(proxy, windows[proxy], 0)
-		if proxy == state.Selected || stats.Completed < SteadyMinCompletedPulls || stats.Samples != stats.Completed ||
-			stats.MedianThroughput*100 < selected.MedianThroughput*(100+SteadySpeedGainPercent) {
+		st := MeasureStreams(proxy, windows[proxy], 0)
+		if proxy == state.Selected || st.Completed < SteadyMinCompletedPulls || st.Samples != st.Completed ||
+			st.MedianThroughput*100 < selected.MedianThroughput*(100+SteadySpeedGainPercent) {
 			continue
 		}
-		if best != "" && !fasterThan(stats, bestStats, latencyByProxy[proxy], latencyByProxy[best], proxy, best) {
-			continue
-		}
-		best, bestStats = proxy, stats
+		stats[proxy] = st
+		out = append(out, proxy)
 	}
-	return best
+	sort.SliceStable(out, func(i, j int) bool {
+		return fasterThan(stats[out[i]], stats[out[j]], latencyByProxy[out[i]], latencyByProxy[out[j]], out[i], out[j])
+	})
+	return out
 }
 
 func fasterThan(a, b StreamStability, la, lb time.Duration, nameA, nameB string) bool {

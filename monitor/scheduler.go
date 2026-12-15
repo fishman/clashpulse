@@ -519,10 +519,10 @@ func (s *Scheduler) Run(ctx context.Context) error {
 					// A streak belongs to one selection; the app's refreshes of
 					// the group state never carry it.
 					if runtime.speedSelected == state.Selected {
-						state.SpeedCandidate, state.SpeedRounds = runtime.speedCandidate, runtime.speedRounds
+						state.SpeedStreaks = runtime.speedStreaks
 					}
 					decision := DecideSteady(s.policy, state, historySamples(runtime), streamHistory, now)
-					runtime.speedSelected, runtime.speedCandidate, runtime.speedRounds = state.Selected, decision.SpeedCandidate, decision.SpeedRounds
+					runtime.speedSelected, runtime.speedStreaks = state.Selected, decision.SpeedStreaks
 					batch.Decisions = append(batch.Decisions, decision)
 				}
 			}
@@ -609,8 +609,8 @@ type groupRuntime struct {
 	history map[string][]Sample
 	alert   AlertState
 	// The speed path's streak across stream rounds, for one selected node.
-	speedSelected, speedCandidate string
-	speedRounds                   int
+	speedSelected string
+	speedStreaks  map[string]int
 }
 
 func (s *Scheduler) signal() {

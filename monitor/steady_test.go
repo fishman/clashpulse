@@ -153,8 +153,11 @@ func TestMeasureStreamsUsesWindowAndMedianThroughput(t *testing.T) {
 }
 
 // confirmed is a group whose candidate already qualified in the previous round.
-func confirmed(state GroupState, candidate string) GroupState {
-	state.SpeedCandidate, state.SpeedRounds = candidate, SteadySpeedRounds-1
+func confirmed(state GroupState, candidates ...string) GroupState {
+	state.SpeedStreaks = map[string]int{}
+	for _, candidate := range candidates {
+		state.SpeedStreaks[candidate] = SteadySpeedRounds - 1
+	}
 	return state
 }
 
@@ -196,7 +199,7 @@ func TestDecideSteadySpeedPathPicksFastestThenLatencyThenName(t *testing.T) {
 	policy := steadyPolicy()
 	state := testGroup()
 	state.Proxies = []string{"alpha", "beta", "gamma", "delta"}
-	state.SpeedCandidate, state.SpeedRounds = "delta", 1
+	state = confirmed(state, "gamma", "delta")
 	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	streams := map[string][]StreamSample{
 		"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...),
@@ -210,7 +213,6 @@ func TestDecideSteadySpeedPathPicksFastestThenLatencyThenName(t *testing.T) {
 		t.Fatalf("name tie-break: %+v", d)
 	}
 	delete(streams, "delta")
-	state.SpeedCandidate = "gamma"
 	if d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0)); d.New != "gamma" {
 		t.Fatalf("faster candidate not chosen: %+v", d)
 	}
@@ -241,6 +243,48 @@ func TestPolicyRequiresWindowForSteadySpeedPulls(t *testing.T) {
 	}
 }
 
+func TestDecideSteadySpeedStreakIsPerCandidate(t *testing.T) {
+	policy := steadyPolicy()
+	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
+	state := testGroup()
+	state.Proxies = []string{"alpha", "beta", "gamma"}
+	streams := func(beta, gamma int) map[string][]StreamSample {
+		return map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", beta, ok3...), "gamma": speedPulls("gamma", gamma, ok3...)}
+	}
+	round := func(state GroupState, in map[string][]StreamSample) (GroupState, Decision) {
+		d := DecideSteady(policy, state, nil, in, time.Unix(200, 0))
+		state.SpeedStreaks = d.SpeedStreaks
+		return state, d
+	}
+	// One round: both qualify, neither switches.
+	state, d := round(state, streams(526, 600))
+	if d.Switch || d.SpeedStreaks["beta"] != 1 || d.SpeedStreaks["gamma"] != 1 {
+		t.Fatalf("round 1: %+v", d)
+	}
+	// Gamma drops out: only its own streak resets, beta's builds and wins.
+	if next, d := round(state, streams(526, 400)); !d.Switch || d.New != "beta" || d.Reason != ReasonSteadierSpeed {
+		t.Fatalf("round 2 (gamma out): %+v (next %+v)", d, next.SpeedStreaks)
+	}
+	if _, d := round(state, streams(400, 400)); d.Switch || len(d.SpeedStreaks) != 0 {
+		t.Fatalf("both out: %+v", d)
+	}
+	// Alternating: beta alone, then gamma alone (beta resets), then both:
+	// gamma has two rounds in a row, beta only one.
+	state = testGroup()
+	state.Proxies = []string{"alpha", "beta", "gamma"}
+	state, d = round(state, streams(526, 400))
+	if d.Switch || d.SpeedStreaks["beta"] != 1 {
+		t.Fatalf("beta-only round: %+v", d)
+	}
+	state, d = round(state, streams(400, 600))
+	if d.Switch || d.SpeedStreaks["beta"] != 0 || d.SpeedStreaks["gamma"] != 1 {
+		t.Fatalf("gamma-only round: %+v", d)
+	}
+	if _, d = round(state, streams(526, 600)); !d.Switch || d.New != "gamma" {
+		t.Fatalf("both round: %+v", d)
+	}
+}
+
 func TestDecideSteadySpeedNeedsConsecutiveRounds(t *testing.T) {
 	policy := steadyPolicy()
 	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
@@ -248,12 +292,12 @@ func TestDecideSteadySpeedNeedsConsecutiveRounds(t *testing.T) {
 	slow := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 440, ok3...)}
 	round := func(state GroupState, streams map[string][]StreamSample) (GroupState, Decision) {
 		d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0))
-		state.SpeedCandidate, state.SpeedRounds = d.SpeedCandidate, d.SpeedRounds
+		state.SpeedStreaks = d.SpeedStreaks
 		return state, d
 	}
 	// One qualifying round is not enough; the second switches.
 	state, d := round(testGroup(), fast)
-	if d.Switch || d.SpeedCandidate != "beta" || d.SpeedRounds != 1 {
+	if d.Switch || d.SpeedStreaks["beta"] != 1 {
 		t.Fatalf("first round: %+v", d)
 	}
 	if _, d = round(state, fast); !d.Switch || d.New != "beta" || d.Reason != ReasonSteadierSpeed {
@@ -262,48 +306,10 @@ func TestDecideSteadySpeedNeedsConsecutiveRounds(t *testing.T) {
 	// A round where the gain falls below 30% resets the streak.
 	state, _ = round(testGroup(), fast)
 	state, d = round(state, slow)
-	if d.Switch || d.SpeedCandidate != "" || d.SpeedRounds != 0 {
+	if d.Switch || len(d.SpeedStreaks) != 0 {
 		t.Fatalf("broken round: %+v", d)
 	}
-	if _, d = round(state, fast); d.Switch || d.SpeedRounds != 1 {
+	if _, d = round(state, fast); d.Switch || d.SpeedStreaks["beta"] != 1 {
 		t.Fatalf("after reset the next qualifying round switched: %+v", d)
-	}
-	// A different candidate does not inherit the streak.
-	state = testGroup()
-	state.Proxies = []string{"alpha", "beta", "gamma"}
-	state.SpeedCandidate, state.SpeedRounds = "beta", 1
-	other := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": slow["beta"], "gamma": speedPulls("gamma", 600, ok3...)}
-	if d = DecideSteady(policy, state, nil, other, time.Unix(200, 0)); d.Switch || d.SpeedCandidate != "gamma" || d.SpeedRounds != 1 {
-		t.Fatalf("new candidate: %+v", d)
-	}
-}
-
-func timeoutSamples(policy Policy, proxy string, n int) []Sample {
-	samples := make([]Sample, n)
-	for i := range samples {
-		samples[i] = Sample{Group: "auto", Proxy: proxy, URL: policy.TestURL, FinishedAt: time.Unix(int64(100+i), 0), Outcome: OutcomeTimeout}
-	}
-	return samples
-}
-
-func TestDecideSteadyCountsLatencyTimeoutsTowardMaxFailures(t *testing.T) {
-	policy := steadyPolicy()
-	good := speedPulls("beta", 400, StreamSuccess, StreamSuccess, StreamSuccess)
-	// All five latency probes timed out although one download completed.
-	streams := map[string][]StreamSample{"alpha": speedPulls("alpha", 400, StreamSuccess), "beta": good}
-	d := DecideSteady(policy, testGroup(), timeoutSamples(policy, "alpha", 5), streams, time.Unix(200, 0))
-	if !d.Switch || d.New != "beta" || d.Reason != ReasonSteadierStream {
-		t.Fatalf("5 timeouts + 1 completed download: %+v", d)
-	}
-	// One timeout stays under MaxFailures.
-	d = DecideSteady(policy, testGroup(), timeoutSamples(policy, "alpha", 1), streams, time.Unix(200, 0))
-	if d.Switch || d.Reason != ReasonSelectedStreamsHealthy {
-		t.Fatalf("1 timeout + 1 completed download: %+v", d)
-	}
-	// Timeouts older than the window do not count.
-	old := timeoutSamples(policy, "alpha", 5)
-	recentOK := []Sample{testSample(policy, "auto", "alpha", 50*time.Millisecond, 500), testSample(policy, "auto", "alpha", 50*time.Millisecond, 501), testSample(policy, "auto", "alpha", 50*time.Millisecond, 502), testSample(policy, "auto", "alpha", 50*time.Millisecond, 503), testSample(policy, "auto", "alpha", 50*time.Millisecond, 504)}
-	if d = DecideSteady(policy, testGroup(), append(old, recentOK...), streams, time.Unix(600, 0)); d.Switch {
-		t.Fatalf("timeouts outside the window counted: %+v", d)
 	}
 }

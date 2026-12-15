@@ -66,11 +66,10 @@ type Decision struct {
 	Reason       string
 	Evidence     []Sample
 	Streams      []StreamSample
-	// SpeedCandidate and SpeedRounds carry the speed path's streak to the
-	// next stream round: how many consecutive rounds this node met every
-	// speed condition. Empty when no node qualified this round.
-	SpeedCandidate string
-	SpeedRounds    int
+	// SpeedStreaks carries each candidate's count of consecutive stream
+	// rounds meeting every speed condition into the next round; a candidate
+	// that stops qualifying is absent.
+	SpeedStreaks map[string]int
 }
 
 type GroupState struct {
@@ -82,9 +81,8 @@ type GroupState struct {
 	ManualOverride    bool
 	SwitchInFlight    bool
 	LastSwitchAt      time.Time
-	// SpeedCandidate and SpeedRounds are the previous round's speed streak.
-	SpeedCandidate string
-	SpeedRounds    int
+	// SpeedStreaks are the previous round's per-candidate speed streaks.
+	SpeedStreaks map[string]int
 }
 
 type AlertState struct {
