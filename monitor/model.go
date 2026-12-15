@@ -57,6 +57,9 @@ type StreamStability struct {
 	MedianThroughput   int64
 }
 
+// Interrupted counts pulls that did not complete.
+func (s StreamStability) Interrupted() int { return s.Samples - s.Completed }
+
 type Decision struct {
 	Switch       bool
 	LowerLatency bool

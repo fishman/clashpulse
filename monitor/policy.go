@@ -300,11 +300,12 @@ func allCandidatesFailed(proxies []string, byProxy map[string][]Sample, windowSi
 	return true
 }
 
-func recent(samples []Sample, limit int) []Sample {
-	ordered := append([]Sample(nil), samples...)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		return ordered[i].FinishedAt.Before(ordered[j].FinishedAt)
-	})
+func recent(samples []Sample, limit int) []Sample { return newest(samples, limit, sampleFinished) }
+
+// newest returns a copy of the last limit items by finish time (0 = all).
+func newest[T any](items []T, limit int, finished func(T) time.Time) []T {
+	ordered := append([]T(nil), items...)
+	sort.SliceStable(ordered, func(i, j int) bool { return finished(ordered[i]).Before(finished(ordered[j])) })
 	if limit > 0 && len(ordered) > limit {
 		ordered = ordered[len(ordered)-limit:]
 	}

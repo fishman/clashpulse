@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// DecideSteady leaves a node only after its own downloads break, and only for
-// a node with proven completed downloads; speed breaks ties, never forces.
+// DecideSteady leaves a node when its downloads or probes break, or when a
+// candidate is clearly faster for SteadySpeedRounds rounds in a row.
 func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map[string][]StreamSample, now time.Time) Decision {
 	decision := Decision{Group: state.Group, Old: state.Selected, Reason: ReasonInsufficientSamples}
 	if reason := guard(policy, state, now); reason != "" {
@@ -19,14 +19,11 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 	windows := make(map[string][]StreamSample, len(state.Proxies))
 	allFailed, measured := true, 0
 	for _, proxy := range state.Proxies {
-		window := recentStreams(streams[proxy], policy.WindowSize)
+		window := newest(streams[proxy], policy.WindowSize, streamFinished)
 		windows[proxy] = window
-		if len(window) == 0 {
-			continue
-		}
-		measured++
-		if window[len(window)-1].Completed() {
-			allFailed = false
+		if len(window) > 0 {
+			measured++
+			allFailed = allFailed && !window[len(window)-1].Completed()
 		}
 	}
 	if measured > 1 && allFailed {
@@ -34,103 +31,90 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 		return decision
 	}
 	selected := MeasureStreams(state.Selected, windows[state.Selected], 0)
-	// Latency timeouts in the same window count with failed downloads, so a
-	// node whose probes all time out is not healthy for one completed pull.
-	interrupted := selected.Samples - selected.Completed + latencyFailures(policy, state, latency, state.Selected)
-	latencyByProxy := latencyMedians(policy, state, latency)
+	probes := latencyWindows(policy, state, latency)
+	medians := make(map[string]time.Duration, len(probes))
+	for proxy, window := range probes {
+		medians[proxy] = MeasureStability(window, 0).Median
+	}
+	// Failed probes in the same window count with failed downloads.
+	interrupted := selected.Interrupted()
+	for _, sample := range probes[state.Selected] {
+		if sampleFailed(sample) {
+			interrupted++
+		}
+	}
 	if interrupted < policy.MaxFailures {
-		qualified := fasterCandidates(state, windows, latencyByProxy)
-		streaks := make(map[string]int, len(qualified))
-		best := ""
+		qualified := fasterCandidates(state, windows, medians)
+		decision.SpeedStreaks = make(map[string]int, len(qualified))
 		for _, proxy := range qualified {
-			streaks[proxy] = state.SpeedStreaks[proxy] + 1
-			if best == "" && streaks[proxy] >= SteadySpeedRounds {
-				best = proxy
+			decision.SpeedStreaks[proxy] = state.SpeedStreaks[proxy] + 1
+			if decision.SpeedStreaks[proxy] >= SteadySpeedRounds {
+				decision.SpeedStreaks = nil
+				return steadySwitch(decision, state, windows, latency, proxy, ReasonSteadierSpeed)
 			}
 		}
-		if best != "" {
-			return steadySwitch(decision, state, windows, latency, best, ReasonSteadierSpeed)
-		}
-		decision.SpeedStreaks = streaks
 		if selected.Samples > 0 {
 			decision.Reason = ReasonSelectedStreamsHealthy
 		}
 		return decision
 	}
-	type candidate struct {
-		name  string
-		stats StreamStability
-	}
-	var eligible []candidate
+	stats := make(map[string]StreamStability)
+	var eligible []string
 	for _, proxy := range state.Proxies {
 		window := windows[proxy]
 		if proxy == state.Selected || len(window) == 0 || !window[len(window)-1].Completed() {
 			continue
 		}
-		stats := MeasureStreams(proxy, window, 0)
-		if stats.Completed < policy.MinCandidateSamples || stats.Samples-stats.Completed >= interrupted {
-			continue
+		st := MeasureStreams(proxy, window, 0)
+		if st.Completed >= policy.MinCandidateSamples && st.Interrupted() < interrupted {
+			stats[proxy] = st
+			eligible = append(eligible, proxy)
 		}
-		eligible = append(eligible, candidate{proxy, stats})
 	}
 	if len(eligible) == 0 {
 		decision.Reason = ReasonNoBetterCandidate
 		return decision
 	}
-	sort.Slice(eligible, func(i, j int) bool {
-		a, b := eligible[i], eligible[j]
-		if fa, fb := a.stats.Samples-a.stats.Completed, b.stats.Samples-b.stats.Completed; fa != fb {
-			return fa < fb
-		}
-		if a.stats.MedianThroughput != b.stats.MedianThroughput {
-			return a.stats.MedianThroughput > b.stats.MedianThroughput
-		}
-		la, lb := latencyByProxy[a.name], latencyByProxy[b.name]
-		if la != lb && la > 0 && lb > 0 {
-			return la < lb
-		}
-		return a.name < b.name
-	})
-	return steadySwitch(decision, state, windows, latency, eligible[0].name, ReasonSteadierStream)
+	rankStreams(eligible, stats, medians, true)
+	return steadySwitch(decision, state, windows, latency, eligible[0], ReasonSteadierStream)
 }
 
-// latencyFailures counts failed latency probes in proxy's recent window.
-func latencyFailures(policy Policy, state GroupState, latency []Sample, proxy string) int {
-	var own []Sample
-	for _, sample := range latency {
-		if sample.Group == state.Group && sample.Proxy == proxy {
-			own = append(own, sample)
-		}
-	}
-	failed := 0
-	for _, sample := range recent(own, policy.WindowSize) {
-		if sampleFailed(sample) {
-			failed++
-		}
-	}
-	return failed
-}
-
-func latencyMedians(policy Policy, state GroupState, latency []Sample) map[string]time.Duration {
-	byProxy := make(map[string][]Sample)
+// latencyWindows returns each proxy's recent probes in the group.
+func latencyWindows(policy Policy, state GroupState, latency []Sample) map[string][]Sample {
+	windows := make(map[string][]Sample)
 	for _, sample := range latency {
 		if sample.Group == state.Group {
-			byProxy[sample.Proxy] = append(byProxy[sample.Proxy], sample)
+			windows[sample.Proxy] = append(windows[sample.Proxy], sample)
 		}
 	}
-	medians := make(map[string]time.Duration, len(byProxy))
-	for proxy, samples := range byProxy {
-		medians[proxy] = MeasureStability(recent(samples, policy.WindowSize), 0).Median
+	for proxy, samples := range windows {
+		windows[proxy] = newest(samples, policy.WindowSize, sampleFinished)
 	}
-	return medians
+	return windows
 }
 
-// fasterCandidates lists, fastest first, the nodes with no interruption and
-// enough completed pulls whose median throughput beats the selected node's by
-// SteadySpeedGainPercent; ties go to lower latency, then name. Each node is
-// compared with the selected node over the same number of most recent pulls,
-// so a node with fewer pulls is never judged against a longer, different mix.
-func fasterCandidates(state GroupState, windows map[string][]StreamSample, latencyByProxy map[string]time.Duration) []string {
+// rankStreams orders names best first: fewest interruptions (if byFailures),
+// then highest median throughput, lowest latency, name.
+func rankStreams(names []string, stats map[string]StreamStability, latency map[string]time.Duration, byFailures bool) {
+	sort.SliceStable(names, func(i, j int) bool {
+		a, b := names[i], names[j]
+		if byFailures && stats[a].Interrupted() != stats[b].Interrupted() {
+			return stats[a].Interrupted() < stats[b].Interrupted()
+		}
+		if stats[a].MedianThroughput != stats[b].MedianThroughput {
+			return stats[a].MedianThroughput > stats[b].MedianThroughput
+		}
+		if la, lb := latency[a], latency[b]; la != lb && la > 0 && lb > 0 {
+			return la < lb
+		}
+		return a < b
+	})
+}
+
+// fasterCandidates lists, best first, uninterrupted nodes whose median beats
+// the selected node's by SteadySpeedGainPercent. Both are measured over the
+// same number of latest pulls, so unequal pull counts never skew the ratio.
+func fasterCandidates(state GroupState, windows map[string][]StreamSample, latency map[string]time.Duration) []string {
 	selectedWindow := windows[state.Selected]
 	stats := make(map[string]StreamStability)
 	var out []string
@@ -142,27 +126,14 @@ func fasterCandidates(state GroupState, windows map[string][]StreamSample, laten
 		}
 		selected := MeasureStreams(state.Selected, selectedWindow[len(selectedWindow)-n:], 0)
 		st := MeasureStreams(proxy, window[len(window)-n:], 0)
-		if selected.MedianThroughput <= 0 || st.Completed < SteadyMinCompletedPulls || st.Samples != st.Completed ||
-			st.MedianThroughput*100 < selected.MedianThroughput*(100+SteadySpeedGainPercent) {
-			continue
+		if selected.MedianThroughput > 0 && st.Completed >= SteadyMinCompletedPulls && st.Interrupted() == 0 &&
+			st.MedianThroughput*100 >= selected.MedianThroughput*(100+SteadySpeedGainPercent) {
+			stats[proxy] = st
+			out = append(out, proxy)
 		}
-		stats[proxy] = st
-		out = append(out, proxy)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return fasterThan(stats[out[i]], stats[out[j]], latencyByProxy[out[i]], latencyByProxy[out[j]], out[i], out[j])
-	})
+	rankStreams(out, stats, latency, false)
 	return out
-}
-
-func fasterThan(a, b StreamStability, la, lb time.Duration, nameA, nameB string) bool {
-	if a.MedianThroughput != b.MedianThroughput {
-		return a.MedianThroughput > b.MedianThroughput
-	}
-	if la != lb && la > 0 && lb > 0 {
-		return la < lb
-	}
-	return nameA < nameB
 }
 
 func steadySwitch(decision Decision, state GroupState, windows map[string][]StreamSample, latency []Sample, best, reason string) Decision {
@@ -176,18 +147,12 @@ func steadySwitch(decision Decision, state GroupState, windows map[string][]Stre
 	return decision
 }
 
-func recentStreams(samples []StreamSample, limit int) []StreamSample {
-	out := append([]StreamSample(nil), samples...)
-	sort.SliceStable(out, func(i, j int) bool { return out[i].FinishedAt.Before(out[j].FinishedAt) })
-	if limit > 0 && len(out) > limit {
-		out = out[len(out)-limit:]
-	}
-	return out
-}
+func streamFinished(s StreamSample) time.Time { return s.FinishedAt }
+func sampleFinished(s Sample) time.Time       { return s.FinishedAt }
 
 // MeasureStreams summarizes the last windowSize pulls (0 = all).
 func MeasureStreams(proxy string, samples []StreamSample, windowSize int) StreamStability {
-	window := recentStreams(samples, windowSize)
+	window := newest(samples, windowSize, streamFinished)
 	stats := StreamStability{Proxy: proxy, Samples: len(window)}
 	var rates []int64
 	for _, sample := range window {
