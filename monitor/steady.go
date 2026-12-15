@@ -34,7 +34,9 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 		return decision
 	}
 	selected := MeasureStreams(state.Selected, windows[state.Selected], 0)
-	interrupted := selected.Samples - selected.Completed
+	// Latency timeouts in the same window count with failed downloads, so a
+	// node whose probes all time out is not healthy for one completed pull.
+	interrupted := selected.Samples - selected.Completed + latencyFailures(policy, state, latency, state.Selected)
 	latencyByProxy := latencyMedians(policy, state, latency)
 	if interrupted < policy.MaxFailures {
 		if best := fasterCandidate(state, windows, selected, latencyByProxy); best != "" {
@@ -87,6 +89,23 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 		return a.name < b.name
 	})
 	return steadySwitch(decision, state, windows, latency, eligible[0].name, ReasonSteadierStream)
+}
+
+// latencyFailures counts failed latency probes in proxy's recent window.
+func latencyFailures(policy Policy, state GroupState, latency []Sample, proxy string) int {
+	var own []Sample
+	for _, sample := range latency {
+		if sample.Group == state.Group && sample.Proxy == proxy {
+			own = append(own, sample)
+		}
+	}
+	failed := 0
+	for _, sample := range recent(own, policy.WindowSize) {
+		if sampleFailed(sample) {
+			failed++
+		}
+	}
+	return failed
 }
 
 func latencyMedians(policy Policy, state GroupState, latency []Sample) map[string]time.Duration {

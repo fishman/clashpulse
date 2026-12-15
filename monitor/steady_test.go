@@ -277,3 +277,33 @@ func TestDecideSteadySpeedNeedsConsecutiveRounds(t *testing.T) {
 		t.Fatalf("new candidate: %+v", d)
 	}
 }
+
+func timeoutSamples(policy Policy, proxy string, n int) []Sample {
+	samples := make([]Sample, n)
+	for i := range samples {
+		samples[i] = Sample{Group: "auto", Proxy: proxy, URL: policy.TestURL, FinishedAt: time.Unix(int64(100+i), 0), Outcome: OutcomeTimeout}
+	}
+	return samples
+}
+
+func TestDecideSteadyCountsLatencyTimeoutsTowardMaxFailures(t *testing.T) {
+	policy := steadyPolicy()
+	good := speedPulls("beta", 400, StreamSuccess, StreamSuccess, StreamSuccess)
+	// All five latency probes timed out although one download completed.
+	streams := map[string][]StreamSample{"alpha": speedPulls("alpha", 400, StreamSuccess), "beta": good}
+	d := DecideSteady(policy, testGroup(), timeoutSamples(policy, "alpha", 5), streams, time.Unix(200, 0))
+	if !d.Switch || d.New != "beta" || d.Reason != ReasonSteadierStream {
+		t.Fatalf("5 timeouts + 1 completed download: %+v", d)
+	}
+	// One timeout stays under MaxFailures.
+	d = DecideSteady(policy, testGroup(), timeoutSamples(policy, "alpha", 1), streams, time.Unix(200, 0))
+	if d.Switch || d.Reason != ReasonSelectedStreamsHealthy {
+		t.Fatalf("1 timeout + 1 completed download: %+v", d)
+	}
+	// Timeouts older than the window do not count.
+	old := timeoutSamples(policy, "alpha", 5)
+	recentOK := []Sample{testSample(policy, "auto", "alpha", 50*time.Millisecond, 500), testSample(policy, "auto", "alpha", 50*time.Millisecond, 501), testSample(policy, "auto", "alpha", 50*time.Millisecond, 502), testSample(policy, "auto", "alpha", 50*time.Millisecond, 503), testSample(policy, "auto", "alpha", 50*time.Millisecond, 504)}
+	if d = DecideSteady(policy, testGroup(), append(old, recentOK...), streams, time.Unix(600, 0)); d.Switch {
+		t.Fatalf("timeouts outside the window counted: %+v", d)
+	}
+}
