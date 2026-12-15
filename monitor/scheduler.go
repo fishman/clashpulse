@@ -312,6 +312,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	var streamNext time.Time
 	streamHistory := make(map[string][]StreamSample)
 	var streamPending []string
+	streamLastPull := make(map[string]time.Time)
 	streamActive := false
 	streamInFlight := 0
 	var streamSamples []StreamSample
@@ -424,7 +425,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 				members := s.members
 				streamGeneration = s.generation
 				s.mu.Unlock()
-				streamPending = streamTargets(groups, histories, members, s.policy.WindowSize, streamRound)
+				streamPending = streamTargets(groups, histories, members, streamLastPull, s.policy.WindowSize, streamRound)
 				streamRound++
 				if !streamNext.IsZero() {
 					streamNext = time.Now().Add(s.policy.StreamInterval + s.jitter())
@@ -491,6 +492,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			now := time.Now()
 			cutoff := now.Add(-6 * s.policy.StreamInterval)
 			streamSamples = append(streamSamples, sample)
+			streamLastPull[sample.Proxy] = sample.FinishedAt
 			streamHistory[sample.Proxy] = pruneStreams(append(streamHistory[sample.Proxy], sample), cutoff, s.policy.WindowSize)
 			if len(streamPending) > 0 || streamInFlight > 0 {
 				break
@@ -681,11 +683,13 @@ func pruneStreams(samples []StreamSample, cutoff time.Time, windowSize int) []St
 }
 
 // streamTargets lists the nodes one stream round pulls: every automated
-// group's selected node first, then candidates one per group in turn
-// (fastest first), starting at a group that rotates with round, so the cap
-// never starves a later group. Deduplicated and capped so one serialized
-// round fits its interval.
-func streamTargets(groups []GroupState, history map[string]map[string][]Sample, members map[string]bool, windowSize, round int) []string {
+// group's selected node first, then every candidate whose latest latency
+// probe succeeded, one per group in turn, starting at a group that rotates
+// with round. Within a group the least recently pulled node goes first (then
+// the fastest), so the cap rotates through candidates instead of starving
+// them and every node gathers comparable samples. Deduplicated and capped so
+// one serialized round fits its interval.
+func streamTargets(groups []GroupState, history map[string]map[string][]Sample, members map[string]bool, lastPull map[string]time.Time, windowSize, round int) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(proxy string) {
@@ -702,6 +706,7 @@ func streamTargets(groups []GroupState, history map[string]map[string][]Sample, 
 	type ranked struct {
 		proxy  string
 		median time.Duration
+		pulled time.Time
 	}
 	var candidates [][]ranked
 	for _, group := range groups {
@@ -714,12 +719,20 @@ func streamTargets(groups []GroupState, history map[string]map[string][]Sample, 
 			if proxy == group.Selected || !members[proxy] || len(samples) == 0 || sampleFailed(samples[len(samples)-1]) {
 				continue
 			}
-			fastest = append(fastest, ranked{proxy, MeasureStability(samples, 0).Median})
+			fastest = append(fastest, ranked{proxy, MeasureStability(samples, 0).Median, lastPull[proxy]})
 		}
-		sort.SliceStable(fastest, func(i, j int) bool { return fastest[i].median < fastest[j].median })
+		sort.SliceStable(fastest, func(i, j int) bool {
+			if !fastest[i].pulled.Equal(fastest[j].pulled) {
+				return fastest[i].pulled.Before(fastest[j].pulled)
+			}
+			if fastest[i].median != fastest[j].median {
+				return fastest[i].median < fastest[j].median
+			}
+			return fastest[i].proxy < fastest[j].proxy
+		})
 		candidates = append(candidates, fastest)
 	}
-	for rank := range StreamCandidates {
+	for rank := 0; rank < StreamPullCap; rank++ {
 		for i := range candidates {
 			group := candidates[(round+i)%len(candidates)]
 			if rank < len(group) {

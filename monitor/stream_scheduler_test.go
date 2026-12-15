@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -43,12 +44,12 @@ func latencyHistory(group string, medians map[string]time.Duration) map[string]m
 	return map[string]map[string][]Sample{group: history}
 }
 
-func TestStreamTargetsSelectedThenThreeFastest(t *testing.T) {
+func TestStreamTargetsSelectedThenEveryCandidate(t *testing.T) {
 	groups := []GroupState{{Group: "auto", Selected: "e", Proxies: []string{"a", "b", "c", "d", "e"}, ProbeEnabled: true, AutomationEnabled: true}}
 	history := latencyHistory("auto", map[string]time.Duration{"a": 300, "b": 100, "c": 200, "d": 50, "e": 400})
 	members := map[string]bool{"a": true, "b": true, "c": true, "d": true, "e": true}
-	got := streamTargets(groups, history, members, 5, 0)
-	if !slices.Equal(got, []string{"e", "d", "b", "c"}) {
+	got := streamTargets(groups, history, members, nil, 5, 0)
+	if !slices.Equal(got, []string{"e", "d", "b", "c", "a"}) {
 		t.Fatalf("targets = %v", got)
 	}
 }
@@ -56,7 +57,7 @@ func TestStreamTargetsSelectedThenThreeFastest(t *testing.T) {
 func TestStreamTargetsSkipNonMembers(t *testing.T) {
 	groups := []GroupState{{Group: "auto", Selected: "a", Proxies: []string{"a", "DIRECT", "nested"}, ProbeEnabled: true, AutomationEnabled: true}}
 	history := latencyHistory("auto", map[string]time.Duration{"a": 100, "DIRECT": 1, "nested": 2})
-	got := streamTargets(groups, history, map[string]bool{"a": true}, 5, 0)
+	got := streamTargets(groups, history, map[string]bool{"a": true}, nil, 5, 0)
 	if !slices.Equal(got, []string{"a"}) {
 		t.Fatalf("targets = %v, want only probe-group members", got)
 	}
@@ -73,7 +74,7 @@ func TestStreamRoundDeduplicatesSharedNodes(t *testing.T) {
 			history[group] = h
 		}
 	}
-	got := streamTargets(groups, history, map[string]bool{"shared": true, "x": true, "y": true}, 5, 0)
+	got := streamTargets(groups, history, map[string]bool{"shared": true, "x": true, "y": true}, nil, 5, 0)
 	if !slices.Equal(got, []string{"shared", "x", "y"}) {
 		t.Fatalf("targets = %v", got)
 	}
@@ -95,12 +96,12 @@ func TestStreamTargetsCapAtEight(t *testing.T) {
 			history[group] = h
 		}
 	}
-	got := streamTargets(groups, history, members, 5, 0)
+	got := streamTargets(groups, history, members, nil, 5, 0)
 	want := []string{"g1-sel", "g2-sel", "g3-sel", "g1-a", "g2-a", "g3-a", "g1-b", "g2-b"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("round 0 targets = %v, want %v", got, want)
 	}
-	got = streamTargets(groups, history, members, 5, 1)
+	got = streamTargets(groups, history, members, nil, 5, 1)
 	want = []string{"g1-sel", "g2-sel", "g3-sel", "g2-a", "g3-a", "g1-a", "g2-b", "g3-b"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("round 1 targets = %v, want rotation starting at g2: %v", got, want)
@@ -240,5 +241,43 @@ func TestRequestStreamRequiresSteadyStreamPolicy(t *testing.T) {
 	}
 	if err := scheduler.RequestStream(); !errors.Is(err, ErrStreamProbeUnavailable) {
 		t.Fatalf("RequestStream under %s = %v", DefaultPolicy().SwitchPolicy, err)
+	}
+}
+
+// Every candidate with a good latest latency probe is pulled; one whose latest
+// probe failed is not. With the cap binding, least recently pulled goes first.
+func TestStreamTargetsFairPulls(t *testing.T) {
+	policy := DefaultPolicy()
+	groups := []GroupState{{Group: "auto", Selected: "sel", Proxies: []string{"sel", "a", "b", "c", "d", "bad"}, ProbeEnabled: true, AutomationEnabled: true}}
+	history := latencyHistory("auto", map[string]time.Duration{"sel": 10, "a": 400, "b": 300, "c": 200, "d": 100})
+	history["auto"]["bad"] = []Sample{testSample(policy, "auto", "bad", 50*time.Millisecond, 1), {Group: "auto", Proxy: "bad", FinishedAt: time.Unix(2, 0), Outcome: OutcomeTimeout}}
+	members := map[string]bool{"sel": true, "a": true, "b": true, "c": true, "d": true, "bad": true}
+	got := streamTargets(groups, history, members, nil, 5, 0)
+	if !slices.Equal(got, []string{"sel", "d", "c", "b", "a"}) {
+		t.Fatalf("targets = %v, want selected, then all four good candidates, never the failed one", got)
+	}
+	var many []string
+	manyMedians := map[string]time.Duration{"sel": 1}
+	manyMembers := map[string]bool{"sel": true}
+	for i := range 10 {
+		name := fmt.Sprintf("n%02d", i)
+		many = append(many, name)
+		manyMedians[name] = time.Duration(i+1) * time.Millisecond
+		manyMembers[name] = true
+	}
+	groups = []GroupState{{Group: "auto", Selected: "sel", Proxies: append([]string{"sel"}, many...), ProbeEnabled: true, AutomationEnabled: true}}
+	history = latencyHistory("auto", manyMedians)
+	lastPull := map[string]time.Time{}
+	pulled := map[string]int{}
+	for round := range 3 {
+		for _, proxy := range streamTargets(groups, history, manyMembers, lastPull, 5, round) {
+			pulled[proxy]++
+			lastPull[proxy] = time.Unix(int64(100+round), 0)
+		}
+	}
+	for _, name := range many {
+		if pulled[name] == 0 {
+			t.Fatalf("candidate %s starved across rounds: %v", name, pulled)
+		}
 	}
 }

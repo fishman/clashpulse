@@ -24,7 +24,6 @@ var SwitchPolicies = []string{SwitchLowestLatency, SwitchFailover, SwitchSteadyS
 
 const (
 	MinStreamInterval = 4 * time.Minute
-	StreamCandidates  = 3
 	StreamPullCap     = 8
 	// A steady candidate must complete SteadyMinCompletedPulls pulls with no
 	// interruption and beat the selected node's median throughput by
