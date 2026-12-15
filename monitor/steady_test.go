@@ -152,6 +152,12 @@ func TestMeasureStreamsUsesWindowAndMedianThroughput(t *testing.T) {
 	}
 }
 
+// confirmed is a group whose candidate already qualified in the previous round.
+func confirmed(state GroupState, candidate string) GroupState {
+	state.SpeedCandidate, state.SpeedRounds = candidate, SteadySpeedRounds-1
+	return state
+}
+
 // speedPulls builds completed pulls at kbps KiB/s followed by extra outcomes.
 func speedPulls(proxy string, kbps int, outcomes ...StreamOutcome) []StreamSample {
 	samples := pulls(proxy, outcomes...)
@@ -176,7 +182,7 @@ func TestDecideSteadySwitchesOnSpeedGain(t *testing.T) {
 		{"+72% one interruption", speedPulls("beta", 600, StreamSuccess, StreamReset, StreamSuccess, StreamSuccess), speedPulls("alpha", 348, ok3...), false},
 		{"selected unmeasured", speedPulls("beta", 600, ok3...), withThroughput(pulls("alpha", ok3...), 0), false},
 	} {
-		decision := DecideSteady(policy, testGroup(), nil, map[string][]StreamSample{"alpha": test.selected, "beta": test.candidate}, time.Unix(200, 0))
+		decision := DecideSteady(policy, confirmed(testGroup(), "beta"), nil, map[string][]StreamSample{"alpha": test.selected, "beta": test.candidate}, time.Unix(200, 0))
 		if decision.Switch != test.want {
 			t.Errorf("%s: decision = %+v, want switch %t", test.name, decision, test.want)
 		}
@@ -190,6 +196,7 @@ func TestDecideSteadySpeedPathPicksFastestThenLatencyThenName(t *testing.T) {
 	policy := steadyPolicy()
 	state := testGroup()
 	state.Proxies = []string{"alpha", "beta", "gamma", "delta"}
+	state.SpeedCandidate, state.SpeedRounds = "delta", 1
 	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	streams := map[string][]StreamSample{
 		"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...),
@@ -203,6 +210,7 @@ func TestDecideSteadySpeedPathPicksFastestThenLatencyThenName(t *testing.T) {
 		t.Fatalf("name tie-break: %+v", d)
 	}
 	delete(streams, "delta")
+	state.SpeedCandidate = "gamma"
 	if d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0)); d.New != "gamma" {
 		t.Fatalf("faster candidate not chosen: %+v", d)
 	}
@@ -211,7 +219,7 @@ func TestDecideSteadySpeedPathPicksFastestThenLatencyThenName(t *testing.T) {
 func TestDecideSteadySpeedPathHonorsCooldown(t *testing.T) {
 	policy := steadyPolicy()
 	policy.Cooldown = time.Minute
-	state := testGroup()
+	state := confirmed(testGroup(), "beta")
 	state.LastSwitchAt = time.Unix(190, 0)
 	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	streams := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...)}
@@ -230,5 +238,42 @@ func TestPolicyRequiresWindowForSteadySpeedPulls(t *testing.T) {
 	policy.SwitchPolicy = SwitchFailover
 	if err := policy.Validate(); err != nil {
 		t.Fatalf("window rule leaked into %s: %v", policy.SwitchPolicy, err)
+	}
+}
+
+func TestDecideSteadySpeedNeedsConsecutiveRounds(t *testing.T) {
+	policy := steadyPolicy()
+	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
+	fast := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...)}
+	slow := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 440, ok3...)}
+	round := func(state GroupState, streams map[string][]StreamSample) (GroupState, Decision) {
+		d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0))
+		state.SpeedCandidate, state.SpeedRounds = d.SpeedCandidate, d.SpeedRounds
+		return state, d
+	}
+	// One qualifying round is not enough; the second switches.
+	state, d := round(testGroup(), fast)
+	if d.Switch || d.SpeedCandidate != "beta" || d.SpeedRounds != 1 {
+		t.Fatalf("first round: %+v", d)
+	}
+	if _, d = round(state, fast); !d.Switch || d.New != "beta" || d.Reason != ReasonSteadierSpeed {
+		t.Fatalf("second round: %+v", d)
+	}
+	// A round where the gain falls below 30% resets the streak.
+	state, _ = round(testGroup(), fast)
+	state, d = round(state, slow)
+	if d.Switch || d.SpeedCandidate != "" || d.SpeedRounds != 0 {
+		t.Fatalf("broken round: %+v", d)
+	}
+	if _, d = round(state, fast); d.Switch || d.SpeedRounds != 1 {
+		t.Fatalf("after reset the next qualifying round switched: %+v", d)
+	}
+	// A different candidate does not inherit the streak.
+	state = testGroup()
+	state.Proxies = []string{"alpha", "beta", "gamma"}
+	state.SpeedCandidate, state.SpeedRounds = "beta", 1
+	other := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": slow["beta"], "gamma": speedPulls("gamma", 600, ok3...)}
+	if d = DecideSteady(policy, state, nil, other, time.Unix(200, 0)); d.Switch || d.SpeedCandidate != "gamma" || d.SpeedRounds != 1 {
+		t.Fatalf("new candidate: %+v", d)
 	}
 }

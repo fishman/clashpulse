@@ -31,7 +31,10 @@ const (
 	// SteadySpeedGainPercent to replace a healthy node.
 	SteadySpeedGainPercent  = 30
 	SteadyMinCompletedPulls = 3
-	DefaultStreamURL        = "https://speed.cloudflare.com/__down?bytes=262144"
+	// SteadySpeedRounds consecutive stream rounds must each qualify the same
+	// candidate before a speed switch.
+	SteadySpeedRounds = 2
+	DefaultStreamURL  = "https://speed.cloudflare.com/__down?bytes=262144"
 )
 
 type Policy struct {

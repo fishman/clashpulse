@@ -515,7 +515,15 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			}
 			for _, name := range sortedGroupNames(runtimes) {
 				if runtime := runtimes[name]; runtime.state.AutomationEnabled {
-					batch.Decisions = append(batch.Decisions, DecideSteady(s.policy, runtime.state, historySamples(runtime), streamHistory, now))
+					state := runtime.state
+					// A streak belongs to one selection; the app's refreshes of
+					// the group state never carry it.
+					if runtime.speedSelected == state.Selected {
+						state.SpeedCandidate, state.SpeedRounds = runtime.speedCandidate, runtime.speedRounds
+					}
+					decision := DecideSteady(s.policy, state, historySamples(runtime), streamHistory, now)
+					runtime.speedSelected, runtime.speedCandidate, runtime.speedRounds = state.Selected, decision.SpeedCandidate, decision.SpeedRounds
+					batch.Decisions = append(batch.Decisions, decision)
 				}
 			}
 			s.onBatch(batch)
@@ -600,6 +608,9 @@ type groupRuntime struct {
 	next    time.Time
 	history map[string][]Sample
 	alert   AlertState
+	// The speed path's streak across stream rounds, for one selected node.
+	speedSelected, speedCandidate string
+	speedRounds                   int
 }
 
 func (s *Scheduler) signal() {

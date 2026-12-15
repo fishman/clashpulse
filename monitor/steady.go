@@ -38,7 +38,14 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 	latencyByProxy := latencyMedians(policy, state, latency)
 	if interrupted < policy.MaxFailures {
 		if best := fasterCandidate(state, windows, selected, latencyByProxy); best != "" {
-			return steadySwitch(decision, state, windows, latency, best, ReasonSteadierSpeed)
+			rounds := 1
+			if state.SpeedCandidate == best {
+				rounds = state.SpeedRounds + 1
+			}
+			if rounds >= SteadySpeedRounds {
+				return steadySwitch(decision, state, windows, latency, best, ReasonSteadierSpeed)
+			}
+			decision.SpeedCandidate, decision.SpeedRounds = best, rounds
 		}
 		if selected.Samples > 0 {
 			decision.Reason = ReasonSelectedStreamsHealthy
