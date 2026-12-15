@@ -744,3 +744,11 @@ func TestRenderTunKeepsItsOwnFakeIPFilter(t *testing.T) {
 		t.Fatalf("TUN DNS overwritten: %v", dns)
 	}
 }
+
+func TestRenderWithGroupsCarriesTestInterval(t *testing.T) {
+	profile := []byte("proxies:\n  - name: a\n    type: direct\nproxy-groups:\n  - {name: auto, type: url-test, interval: 300, proxies: [a]}\n  - {name: main, type: select, proxies: [a]}\n")
+	_, groups, err := RenderWithGroups(profile, config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
+	if err != nil || len(groups) != 2 || groups[0].Interval != 300 || groups[1].Interval != 0 {
+		t.Fatalf("groups = %+v, %v", groups, err)
+	}
+}

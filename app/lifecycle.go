@@ -126,6 +126,10 @@ func (s *runtimeService) renderGroupsWithHome(ctx context.Context, profile []byt
 		return nil, nil, core.WrapActivation(core.ActivationConfigValidation, err)
 	}
 	s.probes = listeners
+	s.groupIntervals = make(map[string]int, len(groups))
+	for _, group := range groups {
+		s.groupIntervals[group.Name] = group.Interval
+	}
 	return candidate, groups, nil
 }
 
@@ -1059,7 +1063,7 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 		s.groups[id] = group
 		measured := probeEnabled(group.Type, settings.Enabled) && !serviceGroup
 		automatic := automationEnabled(group.Type, settings.Enabled, s.automation[id]) && !serviceGroup
-		view := core.GroupSnapshot{ID: id, Label: proxyDisplayLabel(group.Name, "Group", groupIndex+1), Type: group.Type, Selected: opaqueID(group.Selected), AutomationEnabled: automatic, ManualOverride: s.manualOverride[id]}
+		view := core.GroupSnapshot{ID: id, Label: proxyDisplayLabel(group.Name, "Group", groupIndex+1), Type: group.Type, Selected: opaqueID(group.Selected), AutomationEnabled: automatic, ManualOverride: s.manualOverride[id], IntervalSeconds: s.groupIntervals[group.Name]}
 		labels := make(map[string]int, len(group.Proxies))
 		for proxyIndex, name := range group.Proxies {
 			proxyID := opaqueID(name)

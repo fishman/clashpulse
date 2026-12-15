@@ -39,6 +39,8 @@ type Group struct {
 	Type     string
 	Proxies  []string
 	Selected string
+	// Interval is the profile's test interval in seconds; 0 when unset.
+	Interval int
 }
 
 type delaySample struct {

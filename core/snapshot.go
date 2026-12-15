@@ -28,6 +28,8 @@ type GroupSnapshot struct {
 	// NotRunning marks a group read from the active profile while Mihomo is
 	// off or has not reported yet: no selection, no measurements.
 	NotRunning bool
+	// IntervalSeconds is a url-test group's profile test interval; 0 when unknown.
+	IntervalSeconds int
 }
 
 type ProxySnapshot struct {

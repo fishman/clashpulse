@@ -19,7 +19,7 @@ func (s *runtimeService) showDeclared(ctx context.Context) {
 	}
 	for groupIndex, group := range declared {
 		id := opaqueID(group.Name)
-		view := core.GroupSnapshot{ID: id, Label: proxyDisplayLabel(group.Name, "Group", groupIndex+1), Type: group.Type, NotRunning: true}
+		view := core.GroupSnapshot{ID: id, Label: proxyDisplayLabel(group.Name, "Group", groupIndex+1), Type: group.Type, NotRunning: true, IntervalSeconds: group.Interval}
 		labels := make(map[string]int, len(group.Proxies))
 		for proxyIndex, name := range group.Proxies {
 			proxyID := opaqueID(name)

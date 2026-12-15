@@ -228,6 +228,7 @@ func declaredGroups(document map[string]any) []Group {
 			continue
 		}
 		group := Group{Name: name, Type: kind}
+		group.Interval, _ = fields["interval"].(int)
 		members, _ := fields["proxies"].([]any)
 		for _, member := range members {
 			if proxy, ok := member.(string); ok && !IsProbeName(proxy) {

@@ -33,6 +33,8 @@ const intentQueueSize = 32
 var errSubscriptionDeletionCommitted = errors.New("clashpulse: subscription deletion committed")
 
 type runtimeService struct {
+	// groupIntervals holds the last render's url-test intervals by group name.
+	groupIntervals      map[string]int
 	configDir, stateDir string
 	store               *config.Store
 	lastAppliedSettings config.Snapshot

@@ -40,9 +40,11 @@ type proxyPage struct {
 	probe       *widget.Button
 	streamProbe *widget.Button
 	groupMode   *widget.Label
-	list        *widget.List
-	empty       *widget.Label
-	send        sendIntent
+	// automationHelp explains a disabled toggle.
+	automationHelp *widget.Label
+	list           *widget.List
+	empty          *widget.Label
+	send           sendIntent
 }
 
 type proxyItem struct {
@@ -81,6 +83,9 @@ func newProxyPage(send sendIntent) *proxyPage {
 	})
 	p.streamProbe.Disable()
 	p.groupMode = widget.NewLabel("")
+	p.automationHelp = widget.NewLabel(localize.T("Mihomo chooses this group's node."))
+	p.automationHelp.Importance = widget.LowImportance
+	p.automationHelp.Hide()
 	p.list = widget.NewList(
 		func() int { return len(p.choices) },
 		func() fyne.CanvasObject {
@@ -151,6 +156,7 @@ func newProxyPage(send sendIntent) *proxyPage {
 		p.groupSelect,
 		p.groupMode,
 		container.NewHBox(p.automation, p.probe, p.streamProbe),
+		p.automationHelp,
 	)
 	p.view = container.NewBorder(header, nil, nil, nil, container.NewStack(p.empty, p.list))
 	p.list.Hide()
@@ -198,18 +204,26 @@ func (p *proxyPage) updateSelectedGroup() {
 		p.automation.SetChecked(false)
 	}
 	p.refreshing = false
-	if p.notRunning() {
+	group := p.selectedGroup()
+	switch {
+	case p.notRunning():
 		p.groupMode.SetText(localize.T("Mihomo is not running; selection is available once it starts"))
-		p.automation.Disable()
-		p.probe.Disable()
-	} else if p.managedSelector() {
-		p.groupMode.SetText(localize.T("Manual selection and health probes are available"))
+	case group != nil:
+		p.groupMode.SetText(groupModeText(*group))
+	default:
+		p.groupMode.SetText("")
+	}
+	if p.managedSelector() && !p.notRunning() {
 		p.automation.Enable()
 		p.probe.Enable()
 	} else {
-		p.groupMode.SetText(localize.T("Mihomo manages selection for this group"))
 		p.automation.Disable()
 		p.probe.Disable()
+	}
+	if group != nil && !p.managedSelector() {
+		p.automationHelp.Show()
+	} else {
+		p.automationHelp.Hide()
 	}
 	if len(p.groups) == 0 {
 		p.empty.Show()

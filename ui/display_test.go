@@ -334,3 +334,39 @@ func TestNotRunningGroupDisablesPickerAndSendsNothing(t *testing.T) {
 		t.Fatalf("select command sent while not running: %+v", sent)
 	}
 }
+
+func TestGroupModeText(t *testing.T) {
+	for _, c := range []struct {
+		group core.GroupSnapshot
+		want  string
+	}{
+		{core.GroupSnapshot{Type: "url-test"}, "Mihomo auto"},
+		{core.GroupSnapshot{Type: "URLTest", IntervalSeconds: 300}, "Mihomo auto - tests every 300 s"},
+		{core.GroupSnapshot{Type: "select", AutomationEnabled: true, IntervalSeconds: 300}, "Clashpulse auto"},
+		{core.GroupSnapshot{Type: "Selector"}, "Manual"},
+		{core.GroupSnapshot{Type: "fallback", IntervalSeconds: 300}, "Mihomo auto"},
+		{core.GroupSnapshot{Type: "relay"}, ""},
+	} {
+		if got := groupModeText(c.group); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.group, got, c.want)
+		}
+	}
+}
+
+func TestAutomationToggleOnlyForSelectGroups(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	page := newProxyPage(nil)
+	for _, c := range []struct {
+		kind     string
+		disabled bool
+	}{{"select", false}, {"url-test", true}, {"fallback", true}} {
+		page.update(core.Snapshot{Groups: []core.GroupSnapshot{{ID: "g", Type: c.kind, Proxies: []string{"p"}}}})
+		if page.automation.Disabled() != c.disabled || page.automationHelp.Visible() != c.disabled {
+			t.Errorf("%s: toggle disabled=%t help visible=%t", c.kind, page.automation.Disabled(), page.automationHelp.Visible())
+		}
+	}
+	if page.automationHelp.Text != localize.T("Mihomo chooses this group's node.") {
+		t.Fatalf("helper text = %q", page.automationHelp.Text)
+	}
+}

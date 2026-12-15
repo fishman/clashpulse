@@ -104,12 +104,6 @@ other = "活跃"
 ["No proxy groups are available"]
 other = "当前没有可用代理组"
 
-["Manual selection and health probes are available"]
-other = "可手动选择节点并检测健康状态"
-
-["Mihomo manages selection for this group"]
-other = "Mihomo 正在管理此组的节点选择"
-
 ["Add subscription"]
 other = "添加订阅"
 
@@ -1043,3 +1037,18 @@ other = "未运行"
 
 ["Mihomo is not running; selection is available once it starts"]
 other = "Mihomo 未运行；启动后才能选择"
+
+["Mihomo auto"]
+other = "Mihomo 自动"
+
+["Clashpulse auto"]
+other = "Clashpulse 自动"
+
+["Manual"]
+other = "手动"
+
+["tests every %d s"]
+other = "每 %d 秒测速"
+
+["Mihomo chooses this group's node."]
+other = "此组的节点由 Mihomo 选择。"
