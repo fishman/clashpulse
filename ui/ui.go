@@ -100,6 +100,8 @@ type desktopUI struct {
 	traySignature string
 	window        fyne.Window
 	quit          func()
+	// raise brings the window to the front on a show request.
+	raise func()
 
 	connection *widget.Label
 	sidebar    *sidebar
@@ -132,6 +134,7 @@ func newDesktopUI(ctx context.Context, endpoint string, w fyne.Window) *desktopU
 		views:      make(map[string]fyne.CanvasObject),
 		connection: widget.NewLabel(localize.T("Connecting to local service...")),
 	}
+	d.raise = func() { w.Show(); w.RequestFocus() }
 	d.overridesEmpty = widget.NewLabel(localize.T("No managed overrides"))
 	d.overridesEmpty.Importance = widget.LowImportance
 	rows := []fyne.CanvasObject{d.overridesEmpty}
@@ -371,6 +374,9 @@ func (d *desktopUI) postSnapshot(snapshot core.Snapshot) {
 		d.settingsPage.showProxyMode(immutable.ProxyMode)
 		if !reflect.DeepEqual(previous.Diagnostics, immutable.Diagnostics) {
 			d.activity.update(immutable.Diagnostics, immutable.Proxies)
+		}
+		if !first && immutable.ShowRevision != previous.ShowRevision {
+			d.raise()
 		}
 		d.current, d.hasSnapshot = immutable, true
 		d.updateTray(immutable)

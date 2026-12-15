@@ -87,3 +87,19 @@ func TestStreamProbeButtonFollowsRunningGroups(t *testing.T) {
 		t.Fatal("stream probe enabled while disconnected")
 	}
 }
+
+func TestShowRevisionRaisesTheWindow(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	view := newDesktopUI(t.Context(), "", app.NewWindow("ClashPulse"))
+	raised := 0
+	view.raise = func() { raised++ }
+	for _, revision := range []uint64{4, 4, 5} {
+		view.postSnapshot(core.Snapshot{ShowRevision: revision})
+		fyne.DoAndWait(func() {})
+	}
+	// The first snapshot is a baseline; only the change to 5 raises.
+	if raised != 1 {
+		t.Fatalf("raised %d times, want 1", raised)
+	}
+}
