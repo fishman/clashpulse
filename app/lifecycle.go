@@ -908,7 +908,7 @@ func (s *runtimeService) stopMonitorAndProcess(ctx context.Context) error {
 	}
 	s.groups = make(map[string]mihomo.Group)
 	s.proxies = make(map[string]string)
-	s.snapshot.Groups, s.snapshot.Proxies = nil, nil
+	s.showDeclared(ctx)
 	s.publish()
 	return nil
 }

@@ -50,31 +50,43 @@ func MihomoCommandAt(ctx context.Context, configDir, stateDir string, verbose, r
 // present: it never downloads, starts Mihomo, or touches the proxy; the binary
 // is only inspected (-v, -t) so capability gating matches a real start.
 func renderCommandConfig(ctx context.Context, configDir, stateDir string) (path string, data []byte, binary string, err error) {
-	s, intent, release, err := openOfflineRuntime(ctx, configDir, stateDir, RefreshOptions{})
+	s, _, release, err := openOfflineRuntime(ctx, configDir, stateDir, RefreshOptions{})
 	if err != nil {
 		return "", nil, "", err
 	}
 	defer release()
-	_, profile, err := s.subs.ActiveProfile()
+	data, capability, err := s.renderActive(ctx)
 	if err != nil {
-		return "", nil, "", fmt.Errorf("clashpulse: no generated config and no active subscription; activate a subscription or run clashpulse once")
-	}
-	capability, err := s.selectedCapability(ctx)
-	if err != nil {
-		return "", nil, "", fmt.Errorf("clashpulse: %w", err)
-	}
-	home, paths, err := s.registry.PathsWithHome(intent)
-	if err != nil {
-		return "", nil, "", fmt.Errorf("clashpulse: managed resources are unavailable (run clashpulse refresh): %w", err)
-	}
-	if data, err = s.renderWithHome(ctx, profile, intent, home, paths, capability); err != nil {
-		return "", nil, "", fmt.Errorf("clashpulse: render config: %w", err)
+		return "", nil, "", err
 	}
 	path = filepath.Join(stateDir, "mihomo-command.yaml")
 	if err := config.Write(path, data); err != nil {
 		return "", nil, "", fmt.Errorf("clashpulse: write rendered config: %w", err)
 	}
 	return path, data, capability.Path, nil
+}
+
+// renderActive renders the active profile with the current settings through
+// the lifecycle's render path. It never downloads or starts anything.
+func (s *runtimeService) renderActive(ctx context.Context) ([]byte, mihomo.Capability, error) {
+	profile, err := s.profileForRuntime()
+	if err != nil {
+		return nil, mihomo.Capability{}, fmt.Errorf("clashpulse: no active subscription; activate one first")
+	}
+	capability, err := s.selectedCapability(ctx)
+	if err != nil {
+		return nil, capability, fmt.Errorf("clashpulse: %w", err)
+	}
+	intent := s.store.Snapshot()
+	home, paths, err := s.registry.PathsWithHome(intent)
+	if err != nil {
+		return nil, capability, fmt.Errorf("clashpulse: managed resources are unavailable (run clashpulse refresh): %w", err)
+	}
+	data, err := s.renderWithHome(ctx, profile, intent, home, paths, capability)
+	if err != nil {
+		return nil, capability, fmt.Errorf("clashpulse: render config: %w", err)
+	}
+	return data, capability, nil
 }
 
 // writeRedactedCopy writes the shareable copy and prints only its path; the

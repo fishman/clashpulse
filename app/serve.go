@@ -457,6 +457,10 @@ func (s *runtimeService) run(ctx context.Context, startup func(context.Context) 
 			return err
 		}
 	}
+	if s.controller == nil {
+		s.showDeclared(serviceCtx)
+		s.publish()
+	}
 	if err := s.subScheduler.Start(serviceCtx); err != nil {
 		return err
 	}

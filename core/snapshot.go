@@ -25,6 +25,9 @@ type GroupSnapshot struct {
 	Proxies           []string
 	AutomationEnabled bool
 	ManualOverride    bool
+	// NotRunning marks a group read from the active profile while Mihomo is
+	// off or has not reported yet: no selection, no measurements.
+	NotRunning bool
 }
 
 type ProxySnapshot struct {
