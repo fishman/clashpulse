@@ -207,3 +207,6 @@ other = "ClashPulse：mihomo-command 不可用"
 
 ["write a redacted copy of the config for sharing instead of the run command"]
 other = "写出用于分享的脱敏配置副本，而不是运行命令"
+
+["run the service without a window"]
+other = "无窗口运行服务"

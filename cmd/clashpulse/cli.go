@@ -22,6 +22,8 @@ type cliActions struct {
 	refresh      func(context.Context, string, string, bool) error
 	download     func(context.Context, string, bool) error
 	activateFile func(context.Context, string, func() error) error
+	// launch is a bare invocation; without it the desktop runs.
+	launch func(context.Context) error
 	// mihomoCommand returns the foreground Mihomo run line; it starts nothing.
 	mihomoCommand func(ctx context.Context, verbose, redact bool) (string, error)
 }
@@ -101,6 +103,9 @@ func newCLICommand(stdout, stderr io.Writer, actions cliActions) *cli.Command {
 			if command.Args().Len() != 0 {
 				return runApplicationAction(ctx, actions)
 			}
+			if actions.launch != nil {
+				return actions.launch(ctx)
+			}
 			return runDesktopAction(ctx, actions)
 		},
 		Commands: []*cli.Command{
@@ -117,6 +122,7 @@ func newCLICommand(stdout, stderr io.Writer, actions cliActions) *cli.Command {
 				}
 				return runDesktopAction(ctx, actions)
 			}},
+			{Name: "daemon", Usage: localize.T("run the service without a window"), Action: func(ctx context.Context, _ *cli.Command) error { return runApplicationAction(ctx, actions) }},
 			{Name: "tui", Usage: localize.T("connect the terminal UI to the desktop service"), Action: func(ctx context.Context, command *cli.Command) error {
 				if command.Args().Len() != 0 {
 					return runApplicationAction(ctx, actions)

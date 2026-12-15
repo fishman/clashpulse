@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -24,6 +25,7 @@ func main() {
 	actions := cliActions{
 		run: app.Run, desktop: runDesktop, tui: func(ctx context.Context) error { return tui.Run(ctx, "") },
 		activateFile: app.RunFile, mihomoCommand: app.MihomoCommand,
+		launch: func(ctx context.Context) error { return launch(ctx, newLaunchEnv()) },
 		refresh: func(ctx context.Context, kind, id string, show bool) error {
 			if handled, err := serviceRefresh(ctx, ipc.DefaultEndpoint(), kind, id, show); handled {
 				return err
@@ -44,19 +46,25 @@ func main() {
 
 func runDesktop(ctx context.Context, runner func(context.Context) error) error {
 	endpoint := ipc.DefaultEndpoint()
-	// One window per user: a second launch finds this lock held and reports the
-	// running window instead of opening another. Terminal clients are not window
-	// holders, so any number of them may attach to the same service.
+	// One window per user: a second launch shows the running window instead.
 	release, err := app.AcquireWindowLock()
+	if errors.Is(err, app.ErrWindowRunning) {
+		return sendShow(ctx, endpoint)
+	}
 	if err != nil {
 		return err
 	}
 	defer release()
-	// One lifecycle owner per machine: an owner already serving the endpoint
-	// holds the state, the ports, and the System Proxy, so a launch without one
-	// stays a client and shows the GUI instead of failing to take the state lock.
+	return hostService(ctx, runner, endpoint, ui.Run)
+}
+
+// hostService runs client against the service on endpoint, starting the
+// service in this process when none is running. One lifecycle owner exists per
+// machine: a running owner holds the state, ports, and System Proxy, so a
+// launch without one hosts it and stops it again on exit.
+func hostService(ctx context.Context, runner func(context.Context) error, endpoint string, client func(context.Context, string) error) error {
 	if serviceRunning(ctx, endpoint) {
-		return ui.Run(ctx, endpoint)
+		return client(ctx, endpoint)
 	}
 	serviceCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -66,10 +74,10 @@ func runDesktop(ctx context.Context, runner func(context.Context) error) error {
 	defer stop()
 	for {
 		attempt, closeAttempt := context.WithTimeout(readyCtx, 150*time.Millisecond)
-		client, err := ipc.Dial(attempt, endpoint)
+		dialed, err := ipc.Dial(attempt, endpoint)
 		closeAttempt()
 		if err == nil {
-			client.Close()
+			dialed.Close()
 			break
 		}
 		select {
@@ -80,7 +88,7 @@ func runDesktop(ctx context.Context, runner func(context.Context) error) error {
 		case <-time.After(30 * time.Millisecond):
 		}
 	}
-	viewErr := ui.Run(serviceCtx, endpoint)
+	viewErr := client(serviceCtx, endpoint)
 	cancel()
 	serviceErr := <-done
 	if viewErr != nil {
