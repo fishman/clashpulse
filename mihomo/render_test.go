@@ -681,3 +681,14 @@ func TestRenderSteadyStreamRejectsNonListProxyGroups(t *testing.T) {
 		t.Fatalf("non-list proxy-groups: err = %v, out = %s", err, out)
 	}
 }
+
+func TestRenderWithGroupsListsRenderedGroupsInOrder(t *testing.T) {
+	profile := []byte("proxies:\n  - name: a\n    type: direct\nproxy-groups:\n  - name: main\n    type: select\n    proxies: [b, a, DIRECT]\n  - name: auto\n    type: url-test\n    proxies: [a]\n  - name: other\n    type: relay\n    proxies: [a]\n")
+	_, groups, err := RenderWithGroups(profile, config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 2 || groups[0].Name != "main" || groups[0].Type != "select" || strings.Join(groups[0].Proxies, ",") != "b,a,DIRECT" || groups[1].Name != "auto" || groups[0].Selected != "" {
+		t.Fatalf("groups = %+v", groups)
+	}
+}

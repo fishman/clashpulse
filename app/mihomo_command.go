@@ -55,7 +55,7 @@ func renderCommandConfig(ctx context.Context, configDir, stateDir string) (path 
 		return "", nil, "", err
 	}
 	defer release()
-	data, capability, err := s.renderActive(ctx)
+	data, _, capability, err := s.renderActive(ctx, mihomo.Capability{})
 	if err != nil {
 		return "", nil, "", err
 	}
@@ -67,26 +67,29 @@ func renderCommandConfig(ctx context.Context, configDir, stateDir string) (path 
 }
 
 // renderActive renders the active profile with the current settings through
-// the lifecycle's render path. It never downloads or starts anything.
-func (s *runtimeService) renderActive(ctx context.Context) ([]byte, mihomo.Capability, error) {
+// the lifecycle's render path. It never downloads or starts anything. A known
+// capability skips binary inspection.
+func (s *runtimeService) renderActive(ctx context.Context, known mihomo.Capability) ([]byte, []mihomo.Group, mihomo.Capability, error) {
 	profile, err := s.profileForRuntime()
 	if err != nil {
-		return nil, mihomo.Capability{}, fmt.Errorf("clashpulse: no active subscription; activate one first")
+		return nil, nil, mihomo.Capability{}, fmt.Errorf("clashpulse: no active subscription; activate one first")
 	}
-	capability, err := s.selectedCapability(ctx)
-	if err != nil {
-		return nil, capability, fmt.Errorf("clashpulse: %w", err)
+	capability := known
+	if capability.Path == "" {
+		if capability, err = s.selectedCapability(ctx); err != nil {
+			return nil, nil, capability, fmt.Errorf("clashpulse: %w", err)
+		}
 	}
 	intent := s.store.Snapshot()
 	home, paths, err := s.registry.PathsWithHome(intent)
 	if err != nil {
-		return nil, capability, fmt.Errorf("clashpulse: managed resources are unavailable (run clashpulse refresh): %w", err)
+		return nil, nil, capability, fmt.Errorf("clashpulse: managed resources are unavailable (run clashpulse refresh): %w", err)
 	}
-	data, err := s.renderWithHome(ctx, profile, intent, home, paths, capability)
+	data, groups, err := s.renderGroupsWithHome(ctx, profile, intent, home, paths, capability)
 	if err != nil {
-		return nil, capability, fmt.Errorf("clashpulse: render config: %w", err)
+		return nil, nil, capability, fmt.Errorf("clashpulse: render config: %w", err)
 	}
-	return data, capability, nil
+	return data, groups, capability, nil
 }
 
 // writeRedactedCopy writes the shareable copy and prints only its path; the

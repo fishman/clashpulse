@@ -104,7 +104,7 @@ func TestRunSubscriptionRefreshDoesNotBlockStop(t *testing.T) {
 	})
 	send(ipc.CommandActivateSubscription, "")
 	waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool {
-		return len(state.Groups) == 1 && state.Subscriptions[0].Active && len(state.Jobs) == 0
+		return runningGroup(state) && state.Subscriptions[0].Active && len(state.Jobs) == 0
 	})
 
 	blockSubscription.Store(true)
@@ -116,7 +116,7 @@ func TestRunSubscriptionRefreshDoesNotBlockStop(t *testing.T) {
 	waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool { return len(state.Jobs) == 0 })
 
 	send(ipc.CommandStart, "")
-	waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool { return len(state.Groups) == 1 && len(state.Jobs) == 0 })
+	waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool { return runningGroup(state) && len(state.Jobs) == 0 })
 	send(ipc.CommandStop, "")
 	waitServiceStopped(t, ctx, client, func(state core.Snapshot) bool { return len(state.Jobs) == 0 })
 	blockedBinary := filepath.Join(root, "slow-inspect-mihomo")
@@ -290,10 +290,25 @@ func waitServiceStopped(t *testing.T, ctx context.Context, client *ipc.Client, r
 		request, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 		state, err := client.Snapshot(request)
 		stop()
-		if err == nil && len(state.Groups) == 0 && ready(state) {
+		if err == nil && groupsNotRunning(state) && ready(state) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("Stop did not run while refresh was blocked")
+}
+
+// runningGroup reports one group read from the controller; groupsNotRunning
+// reports that none is (declared groups of the profile may remain).
+func runningGroup(state core.Snapshot) bool {
+	return len(state.Groups) == 1 && !state.Groups[0].NotRunning
+}
+
+func groupsNotRunning(state core.Snapshot) bool {
+	for _, group := range state.Groups {
+		if !group.NotRunning {
+			return false
+		}
+	}
+	return true
 }

@@ -52,32 +52,40 @@ const TunDevice = "clashpulse0"
 
 // Render generates a new configuration without modifying the source profile.
 func Render(profile []byte, intent config.Snapshot, paths ManagedPaths, controller ControllerSettings, capability Capability) ([]byte, error) {
+	encoded, _, err := RenderWithGroups(profile, intent, paths, controller, capability)
+	return encoded, err
+}
+
+// RenderWithGroups also returns the selectable groups of the rendered
+// document, in declared order and without a selection, so a display before
+// Mihomo runs matches what Mihomo will run.
+func RenderWithGroups(profile []byte, intent config.Snapshot, paths ManagedPaths, controller ControllerSettings, capability Capability) ([]byte, []Group, error) {
 	if controller.Secret == "" {
-		return nil, fmt.Errorf("mihomo: controller requires a secret")
+		return nil, nil, fmt.Errorf("mihomo: controller requires a secret")
 	}
 	if controller.Socket != "" {
 		if !filepath.IsAbs(controller.Socket) || len(controller.Socket) > maxControllerSocket {
-			return nil, fmt.Errorf("mihomo: controller socket must be an absolute path of at most %d bytes", maxControllerSocket)
+			return nil, nil, fmt.Errorf("mihomo: controller socket must be an absolute path of at most %d bytes", maxControllerSocket)
 		}
 	} else if host, _, err := net.SplitHostPort(controller.Address); err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
-		return nil, fmt.Errorf("mihomo: controller requires a loopback address and secret")
+		return nil, nil, fmt.Errorf("mihomo: controller requires a loopback address and secret")
 	}
 	var document map[string]any
 	if err := yaml.Unmarshal(profile, &document); err != nil {
-		return nil, fmt.Errorf("mihomo: invalid source profile YAML: %w", err)
+		return nil, nil, fmt.Errorf("mihomo: invalid source profile YAML: %w", err)
 	}
 	if document == nil || (document["proxies"] == nil && document["proxy-providers"] == nil) {
-		return nil, fmt.Errorf("mihomo: source profile requires proxies or proxy-providers")
+		return nil, nil, fmt.Errorf("mihomo: source profile requires proxies or proxy-providers")
 	}
 	if tun, ok := document["tun"].(map[string]any); ok && tun["enable"] == true {
-		return nil, fmt.Errorf("mihomo: source profile requests unsupported TUN mode")
+		return nil, nil, fmt.Errorf("mihomo: source profile requests unsupported TUN mode")
 	}
 	if intent.Tun.Enabled {
 		if !capability.SupportsTUN {
-			return nil, &CapabilityError{ResourceID: "tun", Kind: "tun"}
+			return nil, nil, &CapabilityError{ResourceID: "tun", Kind: "tun"}
 		}
 		if !slices.Contains(core.TunStacks, intent.Tun.Stack) {
-			return nil, fmt.Errorf("mihomo: invalid TUN stack")
+			return nil, nil, fmt.Errorf("mihomo: invalid TUN stack")
 		}
 		document["tun"] = map[string]any{
 			"enable":                true,
@@ -95,7 +103,7 @@ func Render(profile []byte, intent config.Snapshot, paths ManagedPaths, controll
 		if raw := document[field]; raw != nil {
 			items, ok := raw.([]any)
 			if !ok || len(items) > 0 {
-				return nil, fmt.Errorf("mihomo: source profile requests unsupported %s", field)
+				return nil, nil, fmt.Errorf("mihomo: source profile requests unsupported %s", field)
 			}
 		}
 	}
@@ -105,14 +113,14 @@ func Render(profile []byte, intent config.Snapshot, paths ManagedPaths, controll
 			if intent.Monitor.SwitchPolicy == monitor.SwitchSteadyStream {
 				resource = "monitor.switch_policy"
 			}
-			return nil, &CapabilityError{ResourceID: resource, Kind: "pinned-listener"}
+			return nil, nil, &CapabilityError{ResourceID: resource, Kind: "pinned-listener"}
 		}
 		if err := renderProbes(document, controller.Probes); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if controller.ProxyPort < 0 || controller.ProxyPort > 65535 {
-		return nil, fmt.Errorf("mihomo: invalid managed proxy port")
+		return nil, nil, fmt.Errorf("mihomo: invalid managed proxy port")
 	}
 	if controller.ProxyPort > 0 {
 		document["mixed-port"] = controller.ProxyPort
@@ -121,7 +129,7 @@ func Render(profile []byte, intent config.Snapshot, paths ManagedPaths, controll
 	}
 	for _, field := range []string{"redir-port", "tproxy-port"} {
 		if raw := document[field]; raw != nil && raw != 0 {
-			return nil, fmt.Errorf("mihomo: source profile requests unsupported %s", field)
+			return nil, nil, fmt.Errorf("mihomo: source profile requests unsupported %s", field)
 		}
 	}
 	// A source profile must never choose a second controller or expose the managed one.
@@ -146,11 +154,11 @@ func Render(profile []byte, intent config.Snapshot, paths ManagedPaths, controll
 	sort.Slice(resources, func(i, j int) bool { return resources[i].ID < resources[j].ID })
 	providers, err := existingProviders(document)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	registry, err := filters.Build(intent, paths)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, resource := range resources {
 		if !resource.Enabled {
@@ -161,7 +169,7 @@ func Render(profile []byte, intent config.Snapshot, paths ManagedPaths, controll
 		}
 		path := paths[resource.ID]
 		if path == "" || !filepath.IsAbs(path) {
-			return nil, fmt.Errorf("mihomo: resource %q has no validated absolute path", resource.ID)
+			return nil, nil, fmt.Errorf("mihomo: resource %q has no validated absolute path", resource.ID)
 		}
 		switch resource.Kind {
 		case "geoip.dat", "geosite.dat", "Country.mmdb":
@@ -175,19 +183,19 @@ func Render(profile []byte, intent config.Snapshot, paths ManagedPaths, controll
 				supported = capability.SupportsMMDB
 			}
 			if !supported {
-				return nil, &CapabilityError{ResourceID: resource.ID, Kind: resource.Kind}
+				return nil, nil, &CapabilityError{ResourceID: resource.ID, Kind: resource.Kind}
 			}
 			if controller.HomeDir == "" || !filepath.IsAbs(controller.HomeDir) || filepath.Clean(filepath.Dir(path)) != filepath.Clean(controller.HomeDir) || filepath.Base(path) != string(resource.Kind) {
-				return nil, fmt.Errorf("mihomo: resource %q must use Mihomo home filename %s", resource.ID, resource.Kind)
+				return nil, nil, fmt.Errorf("mihomo: resource %q must use Mihomo home filename %s", resource.ID, resource.Kind)
 			}
 			document["geo-auto-update"] = false
 		default:
-			return nil, fmt.Errorf("mihomo: resource %q has unsupported kind", resource.ID)
+			return nil, nil, fmt.Errorf("mihomo: resource %q has unsupported kind", resource.ID)
 		}
 	}
 	for _, provider := range registry.Providers() {
 		if _, exists := providers[provider.Name]; exists {
-			return nil, fmt.Errorf("mihomo: rule provider %q conflicts with source profile", provider.Name)
+			return nil, nil, fmt.Errorf("mihomo: rule provider %q conflicts with source profile", provider.Name)
 		}
 		providers[provider.Name] = map[string]any{"type": "file", "behavior": provider.Behavior, "format": provider.Format, "path": provider.Path}
 	}
@@ -195,22 +203,44 @@ func Render(profile []byte, intent config.Snapshot, paths ManagedPaths, controll
 		document["rule-providers"] = providers
 	}
 	if err := renderServices(document, intent); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := renderFilters(document, registry); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := renderDNS(document, intent); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := renderURLTestDelays(document, intent.Mihomo); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	encoded, err := yaml.Marshal(document)
 	if err != nil {
-		return nil, fmt.Errorf("mihomo: encode generated configuration: %w", err)
+		return nil, nil, fmt.Errorf("mihomo: encode generated configuration: %w", err)
 	}
-	return encoded, nil
+	return encoded, declaredGroups(document), nil
+}
+
+func declaredGroups(document map[string]any) []Group {
+	var groups []Group
+	items, _ := document["proxy-groups"].([]any)
+	for _, item := range items {
+		fields, _ := item.(map[string]any)
+		name, _ := fields["name"].(string)
+		kind, _ := fields["type"].(string)
+		if name == "" || IsProbeName(name) || (kind != "select" && kind != "url-test") {
+			continue
+		}
+		group := Group{Name: name, Type: kind}
+		members, _ := fields["proxies"].([]any)
+		for _, member := range members {
+			if proxy, ok := member.(string); ok && !IsProbeName(proxy) {
+				group.Proxies = append(group.Proxies, proxy)
+			}
+		}
+		groups = append(groups, group)
+	}
+	return groups
 }
 
 // renderProbes adds the hidden probe groups and their authenticated

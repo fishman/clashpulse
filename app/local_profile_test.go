@@ -383,7 +383,7 @@ func TestLocalProfileSurvivesSourceRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	state := waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool { return len(state.Groups) == 1 })
+	state := waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool { return runningGroup(state) })
 	selectionRevision := state.Revision
 	request, stop = context.WithTimeout(ctx, time.Second)
 	_, err = client.Send(request, ipc.Command{Kind: ipc.CommandSelectGroup, GroupID: opaqueID("select-main"), ChoiceID: opaqueID("node-b")})

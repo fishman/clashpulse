@@ -92,11 +92,16 @@ func (s *runtimeService) renderProfile(ctx context.Context, profile []byte) ([]b
 }
 
 func (s *runtimeService) renderWithHome(ctx context.Context, profile []byte, intent config.Snapshot, home string, paths map[string]string, capability mihomo.Capability) ([]byte, error) {
+	candidate, _, err := s.renderGroupsWithHome(ctx, profile, intent, home, paths, capability)
+	return candidate, err
+}
+
+func (s *runtimeService) renderGroupsWithHome(ctx context.Context, profile []byte, intent config.Snapshot, home string, paths map[string]string, capability mihomo.Capability) ([]byte, []mihomo.Group, error) {
 	if !s.tunCapability(capability) {
 		intent.Tun.Enabled = false
 	}
 	if err := dns.Validate(ctx, intent, paths); err != nil {
-		return nil, core.WrapActivation(core.ActivationConfigValidation, err)
+		return nil, nil, core.WrapActivation(core.ActivationConfigValidation, err)
 	}
 	// The listeners are reused across renders so an unchanged intent renders the
 	// same bytes and a reload does not restart Mihomo.
@@ -106,22 +111,22 @@ func (s *runtimeService) renderWithHome(ctx context.Context, profile []byte, int
 		if len(listeners) == 0 {
 			var err error
 			if listeners, err = newProbeListeners(); err != nil {
-				return nil, core.WrapActivation(core.ActivationConfigValidation, err)
+				return nil, nil, core.WrapActivation(core.ActivationConfigValidation, err)
 			}
 		}
 	}
-	candidate, err := mihomo.Render(profile, intent, mihomo.ManagedPaths(paths), mihomo.ControllerSettings{
+	candidate, groups, err := mihomo.RenderWithGroups(profile, intent, mihomo.ManagedPaths(paths), mihomo.ControllerSettings{
 		Address: s.controllerAddress, Socket: s.controllerSocket, Secret: s.secret, HomeDir: home, ProxyPort: intent.Mihomo.MixedPort, Probes: listeners,
 	}, capability)
 	if err != nil {
 		var missing *mihomo.CapabilityError
 		if errors.As(err, &missing) {
-			return nil, core.WrapActivationResource(core.ActivationBinary, missing.ResourceID, err)
+			return nil, nil, core.WrapActivationResource(core.ActivationBinary, missing.ResourceID, err)
 		}
-		return nil, core.WrapActivation(core.ActivationConfigValidation, err)
+		return nil, nil, core.WrapActivation(core.ActivationConfigValidation, err)
 	}
 	s.probes = listeners
-	return candidate, nil
+	return candidate, groups, nil
 }
 
 func (s *runtimeService) validatedCandidate(ctx context.Context, profile []byte, intent config.Snapshot, home string, paths map[string]string, capability mihomo.Capability) ([]byte, error) {

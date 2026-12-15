@@ -5,20 +5,15 @@ import (
 	"sort"
 
 	"github.com/fishman/clashpulse/core"
-	"github.com/fishman/clashpulse/mihomo"
 )
 
 // showDeclared fills the snapshot's groups and proxies from the active
 // profile, for use while Mihomo is off or not yet reporting. Entries carry no
 // selection or measurement. Any failure leaves the empty state. The caller
-// publishes.
+// publishes. It reuses the last inspected binary so a stop never waits on one.
 func (s *runtimeService) showDeclared(ctx context.Context) {
 	s.snapshot.Groups, s.snapshot.Proxies = nil, nil
-	rendered, _, err := s.renderActive(ctx)
-	if err != nil {
-		return
-	}
-	declared, err := mihomo.DeclaredGroups(rendered)
+	_, declared, _, err := s.renderActive(ctx, s.cap)
 	if err != nil {
 		return
 	}

@@ -74,7 +74,7 @@ func TestRunAtRefreshActivateSelectAndStop(t *testing.T) {
 	})
 	command(ipc.CommandActivateSubscription, "", "")
 	state := waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool {
-		return len(state.Groups) == 1 && len(state.Subscriptions) == 1 && state.Subscriptions[0].Active && len(state.Jobs) == 0
+		return runningGroup(state) && len(state.Subscriptions) == 1 && state.Subscriptions[0].Active && len(state.Jobs) == 0
 	})
 	if state.Groups[0].Selected != opaqueID("node-a") || state.Groups[0].ID != opaqueID("select-main") {
 		t.Fatalf("initial selection = %+v", state.Groups)
@@ -125,7 +125,7 @@ func TestRunAtRefreshActivateSelectAndStop(t *testing.T) {
 	state = waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool {
 		return len(state.Errors) != 0 && state.Errors[0].Key == string(ipc.CommandRefreshResource) && len(state.Jobs) == 0
 	})
-	if !state.Resources[0].Validated || len(state.Groups) != 1 {
+	if !state.Resources[0].Validated || !runningGroup(state) {
 		t.Fatalf("bad resource update destroyed known-good runtime: %+v", state)
 	}
 	auto := ipc.AutomationSetting{Enabled: true}
@@ -136,7 +136,7 @@ func TestRunAtRefreshActivateSelectAndStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool {
-		return len(state.Groups) == 1 && state.Groups[0].AutomationEnabled && len(state.Jobs) == 0
+		return runningGroup(state) && state.Groups[0].AutomationEnabled && len(state.Jobs) == 0
 	})
 	command(ipc.CommandSelectGroup, opaqueID("select-main"), opaqueID("node-b"))
 	state = waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool {
@@ -216,7 +216,7 @@ func TestRunAtRefreshActivateSelectAndStop(t *testing.T) {
 		t.Fatalf("binary switch was not persisted: %q, %v", selected.Mihomo.Binary, err)
 	}
 	command(ipc.CommandStop, "", "")
-	waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool { return len(state.Groups) == 0 && len(state.Jobs) == 0 })
+	waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool { return groupsNotRunning(state) && len(state.Jobs) == 0 })
 	cancel()
 	select {
 	case err := <-done:
@@ -243,7 +243,7 @@ func TestRunAtRefreshActivateSelectAndStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	state = waitAppSnapshot(t, restartCtx, restarted, func(state core.Snapshot) bool {
-		return len(state.Groups) == 1 && len(state.Subscriptions) == 1 && state.Subscriptions[0].Active && len(state.Jobs) == 0
+		return runningGroup(state) && len(state.Subscriptions) == 1 && state.Subscriptions[0].Active && len(state.Jobs) == 0
 	})
 	if state.Groups[0].Selected != opaqueID("node-a") {
 		t.Fatalf("restarted controller did not select the active profile: %+v", state.Groups)
@@ -317,7 +317,7 @@ func TestDownloadedProfileActivatesAfterDesktopStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := waitAppSnapshot(t, ctx, client, func(state core.Snapshot) bool {
-		return len(state.Subscriptions) == 1 && state.Subscriptions[0].Active && len(state.Groups) == 1 && len(state.Resources) == 1 && state.Resources[0].Validated && len(state.Jobs) == 0
+		return len(state.Subscriptions) == 1 && state.Subscriptions[0].Active && runningGroup(state) && len(state.Resources) == 1 && state.Resources[0].Validated && len(state.Jobs) == 0
 	})
 	if state.Groups[0].Label != "select-main" {
 		t.Fatalf("activated group missing: %+v", state.Groups)
