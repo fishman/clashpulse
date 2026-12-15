@@ -184,12 +184,15 @@ func TestStreamRoundCancelsOnStop(t *testing.T) {
 	}
 }
 
-func TestNewSchedulerRequiresStreamerForSteadyStream(t *testing.T) {
-	if _, err := NewScheduler(steadySchedulerPolicy(), instantProber{}, nil, func(Batch) {}); err == nil {
-		t.Fatal("steady_stream scheduler without a streamer accepted")
+func TestSteadySchedulerWithoutStreamerDecidesOnLatency(t *testing.T) {
+	scheduler, err := NewScheduler(steadySchedulerPolicy(), instantProber{}, nil, func(Batch) {})
+	if err != nil {
+		t.Fatalf("steady_stream without a streamer rejected: %v", err)
+	}
+	if err := scheduler.RequestStream(); !errors.Is(err, ErrStreamProbeUnavailable) {
+		t.Fatalf("RequestStream = %v", err)
 	}
 }
-
 func TestRequestStreamRunsAnImmediateRound(t *testing.T) {
 	streamer := &recordingStreamer{}
 	batches := make(chan Batch, 16)

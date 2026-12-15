@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/fishman/clashpulse/config"
-	"github.com/fishman/clashpulse/monitor"
 	"github.com/fishman/clashpulse/services"
 )
 
@@ -40,9 +39,6 @@ type ProbeListener struct {
 
 // probesRequired reports whether intent cannot work without the probe pool.
 func probesRequired(intent config.Snapshot) bool {
-	if intent.Monitor.SwitchPolicy == monitor.SwitchSteadyStream {
-		return true
-	}
 	for _, service := range intent.Services {
 		if service.Enabled {
 			return true

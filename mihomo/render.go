@@ -19,7 +19,6 @@ import (
 	"github.com/fishman/clashpulse/core"
 	"github.com/fishman/clashpulse/dns"
 	"github.com/fishman/clashpulse/filters"
-	"github.com/fishman/clashpulse/monitor"
 	"gopkg.in/yaml.v3"
 )
 
@@ -109,11 +108,7 @@ func RenderWithGroups(profile []byte, intent config.Snapshot, paths ManagedPaths
 	}
 	if UsesProbes(intent, capability) {
 		if !capability.SupportsPinnedListener {
-			resource := "services"
-			if intent.Monitor.SwitchPolicy == monitor.SwitchSteadyStream {
-				resource = "monitor.switch_policy"
-			}
-			return nil, nil, &CapabilityError{ResourceID: resource, Kind: "pinned-listener"}
+			return nil, nil, &CapabilityError{ResourceID: "services", Kind: "pinned-listener"}
 		}
 		if err := renderProbes(document, controller.Probes); err != nil {
 			return nil, nil, err

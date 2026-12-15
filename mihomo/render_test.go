@@ -632,7 +632,7 @@ func TestRenderAddsProbePoolOnlyWhenNeeded(t *testing.T) {
 	if err != nil || bytes.Contains(out, []byte("clashpulse-probe")) {
 		t.Fatalf("binary without pinned listeners: %v", err)
 	}
-	if UsesProbes(intent, Capability{}) || !UsesProbes(intent, capability) || !UsesProbes(steadyIntent(), Capability{}) {
+	if UsesProbes(intent, Capability{}) || !UsesProbes(intent, capability) || !UsesProbes(servicesIntent(true), Capability{}) {
 		t.Fatal("UsesProbes does not follow capability and requirement")
 	}
 }
@@ -670,15 +670,6 @@ func TestRenderRejectsReservedProbeName(t *testing.T) {
 	listener := "proxies:\n  - {name: node-a, type: direct}\nlisteners:\n  - {name: x, type: mixed, port: 1}\n"
 	if _, err := Render([]byte(listener), steadyIntent(), nil, probeListener, Capability{SupportsPinnedListener: true}); err == nil {
 		t.Fatal("profile listeners accepted")
-	}
-}
-
-func TestRenderSteadyStreamRequiresPinnedListener(t *testing.T) {
-	profile := []byte("proxies:\n  - {name: node-a, type: direct}\n")
-	_, err := Render(profile, steadyIntent(), nil, probeListener, Capability{})
-	var missing *CapabilityError
-	if !errors.As(err, &missing) || missing.ResourceID != "monitor.switch_policy" || missing.Kind != "pinned-listener" {
-		t.Fatalf("err = %v", err)
 	}
 }
 

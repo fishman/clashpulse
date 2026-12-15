@@ -56,9 +56,6 @@ func NewScheduler(policy Policy, prober DelayProber, streamer StreamProber, onBa
 	if prober == nil {
 		return nil, fmt.Errorf("monitor scheduler: delay prober is required")
 	}
-	if policy.SwitchPolicy == SwitchSteadyStream && streamer == nil {
-		return nil, fmt.Errorf("monitor scheduler: stream prober is required for %s", SwitchSteadyStream)
-	}
 	if onBatch == nil {
 		return nil, fmt.Errorf("monitor scheduler: batch handler is required")
 	}
@@ -266,7 +263,12 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			}
 		}()
 	}
-	steady := s.policy.SwitchPolicy == SwitchSteadyStream
+	// Without a stream prober, steady_stream decides on latency alone.
+	steady := s.policy.SwitchPolicy == SwitchSteadyStream && s.streamer != nil
+	latencyPolicy := s.policy
+	if latencyPolicy.SwitchPolicy == SwitchSteadyStream {
+		latencyPolicy.SwitchPolicy = SwitchLowestLatency
+	}
 	var streamJobs chan string
 	var streamResults chan StreamSample
 	if s.streamer != nil {
@@ -570,7 +572,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 						if runtime == nil {
 							continue
 						}
-						batch.Decisions = append(batch.Decisions, Decide(s.policy, runtime.state, historySamples(runtime), batch.FinishedAt))
+						batch.Decisions = append(batch.Decisions, Decide(latencyPolicy, runtime.state, historySamples(runtime), batch.FinishedAt))
 						for _, proxy := range runtime.state.Proxies {
 							batch.Stability = append(batch.Stability, ProxyStability{Group: name, Proxy: proxy, Stability: MeasureStability(runtime.history[proxy], s.policy.WindowSize)})
 						}

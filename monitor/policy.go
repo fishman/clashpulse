@@ -58,7 +58,7 @@ type Policy struct {
 func DefaultPolicy() Policy {
 	return Policy{
 		TestURL:               "http://cp.cloudflare.com/generate_204",
-		SwitchPolicy:          SwitchLowestLatency,
+		SwitchPolicy:          SwitchSteadyStream,
 		Interval:              1 * time.Minute,
 		Timeout:               5 * time.Second,
 		Concurrency:           3,

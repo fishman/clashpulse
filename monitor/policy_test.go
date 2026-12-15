@@ -323,7 +323,7 @@ func TestDecideLowestLatencyStillRequiresEvidenceAndCooling(t *testing.T) {
 
 func TestDefaultPolicyUsesApprovedHTTPProbeURL(t *testing.T) {
 	policy := DefaultPolicy()
-	if policy.SwitchPolicy != SwitchLowestLatency {
+	if policy.SwitchPolicy != SwitchSteadyStream {
 		t.Fatalf("default switch policy = %q", policy.SwitchPolicy)
 	}
 	policy.SwitchPolicy = "fastest"

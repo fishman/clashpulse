@@ -388,9 +388,6 @@ func (s *runtimeService) applyChange(ctx context.Context, _ config.Change) (resu
 	if !slices.Equal(serviceRenderKey(change.Before), serviceRenderKey(change.After)) {
 		needsRender = true
 	}
-	if (change.Before.Monitor.SwitchPolicy == monitor.SwitchSteadyStream) != (change.After.Monitor.SwitchPolicy == monitor.SwitchSteadyStream) {
-		needsRender = true
-	}
 	if monitorChanged {
 		if err := monitorPolicy(change.After.Monitor).Validate(); err != nil {
 			return restoreBefore(fmt.Errorf("config.toml: monitor.interval: %w", err))
