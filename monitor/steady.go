@@ -48,7 +48,7 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 		decision.SpeedStreaks = make(map[string]int, len(qualified))
 		for _, proxy := range qualified {
 			decision.SpeedStreaks[proxy] = state.SpeedStreaks[proxy] + 1
-			if decision.SpeedStreaks[proxy] >= SteadySpeedRounds {
+			if decision.SpeedStreaks[proxy] >= SteadySpeedRounds || state.FirstDownload {
 				decision.SpeedStreaks = nil
 				return steadySwitch(decision, state, windows, latency, proxy, ReasonSteadierSpeed)
 			}

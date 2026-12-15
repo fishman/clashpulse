@@ -86,6 +86,8 @@ type GroupState struct {
 	LastSwitchAt      time.Time
 	// SpeedStreaks are the previous round's per-candidate speed streaks.
 	SpeedStreaks map[string]int
+	// FirstDownload waives the speed streak: no download switch happened yet.
+	FirstDownload bool
 }
 
 type AlertState struct {

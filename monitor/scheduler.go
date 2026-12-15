@@ -168,6 +168,12 @@ func (s *Scheduler) ProbedGroups() []string {
 	return names
 }
 
+func (s *Scheduler) streamMembers() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.members
+}
+
 // SetStreamMembers sets the nodes stream rounds may pull: the probe group's members.
 func (s *Scheduler) SetStreamMembers(names []string) {
 	members := make(map[string]bool, len(names))
@@ -520,14 +526,9 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			}
 			for _, name := range sortedGroupNames(runtimes) {
 				if runtime := runtimes[name]; steady && runtime.state.AutomationEnabled {
-					state := runtime.state
-					// Streaks live here: app refreshes of the group state drop them.
-					if runtime.speedSelected == state.Selected {
-						state.SpeedStreaks = runtime.speedStreaks
+					if decision, ok := runtime.streamRound(s.policy, streamHistory, s.streamMembers(), now); ok {
+						batch.Decisions = append(batch.Decisions, decision)
 					}
-					decision := DecideSteady(s.policy, state, historySamples(runtime), streamHistory, now)
-					runtime.speedSelected, runtime.speedStreaks = state.Selected, decision.SpeedStreaks
-					batch.Decisions = append(batch.Decisions, decision)
 				}
 			}
 			s.onBatch(batch)
@@ -572,7 +573,11 @@ func (s *Scheduler) Run(ctx context.Context) error {
 						if runtime == nil {
 							continue
 						}
-						batch.Decisions = append(batch.Decisions, Decide(latencyPolicy, runtime.state, historySamples(runtime), batch.FinishedAt))
+						if !steady {
+							batch.Decisions = append(batch.Decisions, Decide(latencyPolicy, runtime.state, historySamples(runtime), batch.FinishedAt))
+						} else if decision, ok := runtime.latencyRound(s.policy, streamHistory, s.streamMembers(), batch.FinishedAt); ok {
+							batch.Decisions = append(batch.Decisions, decision)
+						}
 						for _, proxy := range runtime.state.Proxies {
 							batch.Stability = append(batch.Stability, ProxyStability{Group: name, Proxy: proxy, Stability: MeasureStability(runtime.history[proxy], s.policy.WindowSize)})
 						}
@@ -615,6 +620,10 @@ type groupRuntime struct {
 	// Speed streaks, valid for speedSelected only.
 	speedSelected string
 	speedStreaks  map[string]int
+	// downloadSwitched: a download-based switch already happened.
+	downloadSwitched bool
+	// awaitOld/awaitNew: the last steady switch, until the new node has pulls.
+	awaitOld, awaitNew string
 }
 
 func (s *Scheduler) signal() {
@@ -715,7 +724,7 @@ func streamTargets(groups []GroupState, history map[string]map[string][]Sample, 
 		var fastest []ranked
 		for _, proxy := range group.Proxies {
 			samples := recent(history[group.Group][proxy], windowSize)
-			if proxy == group.Selected || !members[proxy] || len(samples) == 0 || sampleFailed(samples[len(samples)-1]) {
+			if !pullable(group.Selected, proxy, samples, members) {
 				continue
 			}
 			fastest = append(fastest, ranked{proxy, MeasureStability(samples, 0).Median, lastPull[proxy]})
