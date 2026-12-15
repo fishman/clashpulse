@@ -25,8 +25,8 @@ type StreamProber interface {
 // failures, so an outage cannot turn into a continuous probe storm.
 const DialFailureProbeSpacing = 15 * time.Second
 
-// ErrStreamProbeUnavailable rejects a stream round request when the switch
-// policy does not measure steady streams.
+// ErrStreamProbeUnavailable rejects a stream round request under a policy that
+// does not stream.
 var ErrStreamProbeUnavailable = errors.New("monitor: steady-stream probing is not enabled")
 
 type Scheduler struct {
@@ -144,8 +144,7 @@ func (s *Scheduler) Request(group string) error {
 	return nil
 }
 
-// RequestStream schedules a steady-stream round as soon as no other round is
-// running; a request during a stream round is absorbed by that round.
+// RequestStream asks for a stream round once no other round runs.
 func (s *Scheduler) RequestStream() error {
 	if s.policy.SwitchPolicy != SwitchSteadyStream {
 		return ErrStreamProbeUnavailable
@@ -170,8 +169,7 @@ func (s *Scheduler) ProbedGroups() []string {
 	return names
 }
 
-// SetStreamMembers replaces the set of nodes stream rounds may pull: the
-// probe group's members, the only nodes reachable through its listener.
+// SetStreamMembers sets the nodes stream rounds may pull: the probe group's members.
 func (s *Scheduler) SetStreamMembers(names []string) {
 	members := make(map[string]bool, len(names))
 	for _, name := range names {
@@ -518,8 +516,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			for _, name := range sortedGroupNames(runtimes) {
 				if runtime := runtimes[name]; runtime.state.AutomationEnabled {
 					state := runtime.state
-					// A streak belongs to one selection; the app's refreshes of
-					// the group state never carry it.
+					// Streaks live here: app refreshes of the group state drop them.
 					if runtime.speedSelected == state.Selected {
 						state.SpeedStreaks = runtime.speedStreaks
 					}
@@ -610,7 +607,7 @@ type groupRuntime struct {
 	next    time.Time
 	history map[string][]Sample
 	alert   AlertState
-	// The speed path's streak across stream rounds, for one selected node.
+	// Speed streaks, valid for speedSelected only.
 	speedSelected string
 	speedStreaks  map[string]int
 }
@@ -668,8 +665,7 @@ func historySamples(runtime *groupRuntime) []Sample {
 	return samples
 }
 
-// pruneStreams keeps the last windowSize pulls finished at or after cutoff;
-// samples arrive in completion order, so expired ones form a prefix.
+// pruneStreams keeps the last windowSize pulls since cutoff (input is time-ordered).
 func pruneStreams(samples []StreamSample, cutoff time.Time, windowSize int) []StreamSample {
 	start := 0
 	for start < len(samples) && samples[start].FinishedAt.Before(cutoff) {
@@ -682,13 +678,9 @@ func pruneStreams(samples []StreamSample, cutoff time.Time, windowSize int) []St
 	return append([]StreamSample(nil), samples[start:]...)
 }
 
-// streamTargets lists the nodes one stream round pulls: every automated
-// group's selected node first, then every candidate whose latest latency
-// probe succeeded, one per group in turn, starting at a group that rotates
-// with round. Within a group the least recently pulled node goes first (then
-// the fastest), so the cap rotates through candidates instead of starving
-// them and every node gathers comparable samples. Deduplicated and capped so
-// one serialized round fits its interval.
+// streamTargets picks one round's pulls: each automated group's selected node,
+// then its candidates with a good latest probe, groups interleaved from a
+// rotating start. Least recently pulled goes first, so the cap rotates fairly.
 func streamTargets(groups []GroupState, history map[string]map[string][]Sample, members map[string]bool, lastPull map[string]time.Time, windowSize, round int) []string {
 	var out []string
 	seen := map[string]bool{}

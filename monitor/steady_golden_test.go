@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// ok3 is three completed pulls.
+var ok3 = []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
+
 // summary renders a decision so a table can pin it exactly.
 func summary(d Decision) string {
 	var keys []string
@@ -20,7 +23,6 @@ func summary(d Decision) string {
 // TestSteadyGolden pins DecideSteady for the main paths; refactors must keep it green.
 func TestSteadyGolden(t *testing.T) {
 	policy := steadyPolicy()
-	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	three := testGroup()
 	three.Proxies = []string{"alpha", "beta", "gamma"}
 	cool := testGroup()

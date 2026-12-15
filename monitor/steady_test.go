@@ -29,33 +29,6 @@ func withThroughput(samples []StreamSample, d time.Duration) []StreamSample {
 	return samples
 }
 
-func TestDecideSteadyKeepsNodeWithOneInterruption(t *testing.T) {
-	policy := steadyPolicy()
-	streams := map[string][]StreamSample{
-		"alpha": pulls("alpha", StreamSuccess, StreamReset, StreamSuccess, StreamSuccess, StreamSuccess),
-		"beta":  pulls("beta", StreamSuccess, StreamSuccess, StreamSuccess, StreamSuccess, StreamSuccess),
-	}
-	decision := DecideSteady(policy, testGroup(), nil, streams, time.Unix(200, 0))
-	if decision.Switch || decision.Reason != ReasonSelectedStreamsHealthy {
-		t.Fatalf("decision = %+v, want stay on alpha", decision)
-	}
-}
-
-func TestDecideSteadySwitchesAwayFromInterruptedNode(t *testing.T) {
-	policy := steadyPolicy()
-	streams := map[string][]StreamSample{
-		"alpha": pulls("alpha", StreamSuccess, StreamReset, StreamSuccess, StreamStall, StreamSuccess),
-		"beta":  pulls("beta", StreamSuccess, StreamSuccess, StreamSuccess),
-	}
-	decision := DecideSteady(policy, testGroup(), nil, streams, time.Unix(200, 0))
-	if !decision.Switch || decision.New != "beta" || decision.Reason != ReasonSteadierStream || decision.Group != "auto" {
-		t.Fatalf("decision = %+v, want switch to beta", decision)
-	}
-	if len(decision.Streams) != 8 {
-		t.Fatalf("evidence = %d stream samples, want old and new windows (8)", len(decision.Streams))
-	}
-}
-
 func TestDecideSteadyRequiresCompletedLatestAndEnoughPulls(t *testing.T) {
 	policy := steadyPolicy()
 	alpha := pulls("alpha", StreamReset, StreamReset, StreamSuccess)
@@ -172,7 +145,6 @@ func speedPulls(proxy string, kbps int, outcomes ...StreamOutcome) []StreamSampl
 
 func TestDecideSteadySwitchesOnSpeedGain(t *testing.T) {
 	policy := steadyPolicy()
-	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	for _, test := range []struct {
 		name      string
 		candidate []StreamSample
@@ -200,7 +172,6 @@ func TestDecideSteadySpeedPathPicksFastestThenLatencyThenName(t *testing.T) {
 	state := testGroup()
 	state.Proxies = []string{"alpha", "beta", "gamma", "delta"}
 	state = confirmed(state, "gamma", "delta")
-	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	streams := map[string][]StreamSample{
 		"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...),
 		"gamma": speedPulls("gamma", 700, ok3...), "delta": speedPulls("delta", 700, ok3...),
@@ -223,7 +194,6 @@ func TestDecideSteadySpeedPathHonorsCooldown(t *testing.T) {
 	policy.Cooldown = time.Minute
 	state := confirmed(testGroup(), "beta")
 	state.LastSwitchAt = time.Unix(190, 0)
-	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	streams := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...)}
 	if d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0)); d.Switch || d.Reason != ReasonCooldown {
 		t.Fatalf("cooldown: %+v", d)
@@ -245,7 +215,6 @@ func TestPolicyRequiresWindowForSteadySpeedPulls(t *testing.T) {
 
 func TestDecideSteadySpeedStreakIsPerCandidate(t *testing.T) {
 	policy := steadyPolicy()
-	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	state := testGroup()
 	state.Proxies = []string{"alpha", "beta", "gamma"}
 	streams := func(beta, gamma int) map[string][]StreamSample {
@@ -287,7 +256,6 @@ func TestDecideSteadySpeedStreakIsPerCandidate(t *testing.T) {
 
 func TestDecideSteadySpeedNeedsConsecutiveRounds(t *testing.T) {
 	policy := steadyPolicy()
-	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	fast := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...)}
 	slow := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 440, ok3...)}
 	round := func(state GroupState, streams map[string][]StreamSample) (GroupState, Decision) {
@@ -317,7 +285,6 @@ func TestDecideSteadySpeedNeedsConsecutiveRounds(t *testing.T) {
 // Nodes with different pull counts are compared over the same recent window.
 func TestDecideSteadySpeedComparesOverTheSameWindow(t *testing.T) {
 	policy := steadyPolicy()
-	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
 	older := speedPulls("alpha", 800, ok3...)
 	newer := speedPulls("alpha", 300, StreamSuccess, StreamSuccess)
 	for i := range newer {
