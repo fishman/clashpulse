@@ -860,19 +860,18 @@ func TestSettingsCycleSwitchPolicySendsNextPolicy(t *testing.T) {
 	}
 }
 
-func TestProxiesStreamProbeKeyFollowsSwitchPolicy(t *testing.T) {
+func TestProxiesStreamProbeKeyNeedsRunningGroupUnderAnyPolicy(t *testing.T) {
 	model := streamSettingsModel(t).selectTab(TabProxies)
-	if model, command, _ := model.HandleKey("d"); command != nil || model.Notice != "No group is automated; enable automation on a group to probe downloads." {
-		t.Fatalf("unautomated stream probe = %+v notice %q", command, model.Notice)
+	model.snapshot.Snapshot.Groups = []core.GroupSnapshot{{ID: "main", Type: "Selector", NotRunning: true}}
+	if model, command, _ := model.HandleKey("d"); command != nil || model.Notice != "Mihomo is not running; start it to probe downloads." {
+		t.Fatalf("stopped stream probe = %+v notice %q", command, model.Notice)
 	}
-	model.snapshot.Snapshot.Groups = []core.GroupSnapshot{{ID: "main", Type: "Selector", AutomationEnabled: true}}
-	if _, command, quit := model.HandleKey("d"); quit || command == nil || command.Kind != ipc.CommandStreamProbe || command.GroupID != "" {
-		t.Fatalf("steady_stream stream probe = %+v quit %t", command, quit)
-	}
-	model.snapshot.Snapshot.Monitor.SwitchPolicy = monitor.SwitchLowestLatency
-	model, command, _ := model.HandleKey("d")
-	if command != nil || model.Notice != "Steady-stream probing is off; choose the steady_stream policy in Settings." {
-		t.Fatalf("lowest_latency stream probe = %+v notice %q", command, model.Notice)
+	model.snapshot.Snapshot.Groups = []core.GroupSnapshot{{ID: "main", Type: "Selector"}}
+	for _, policy := range monitor.SwitchPolicies {
+		model.snapshot.Snapshot.Monitor.SwitchPolicy = policy
+		if _, command, quit := model.HandleKey("d"); quit || command == nil || command.Kind != ipc.CommandStreamProbe || command.GroupID != "" {
+			t.Fatalf("%s stream probe = %+v quit %t", policy, command, quit)
+		}
 	}
 }
 

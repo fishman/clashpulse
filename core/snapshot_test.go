@@ -15,14 +15,14 @@ func TestSnapshotCopiesSlices(t *testing.T) {
 	}
 }
 
-func TestAnyGroupAutomated(t *testing.T) {
-	manual := GroupSnapshot{ID: "manual"}
-	automated := GroupSnapshot{ID: "auto", AutomationEnabled: true}
-	if (Snapshot{}).AnyGroupAutomated() || (Snapshot{Groups: []GroupSnapshot{manual}}).AnyGroupAutomated() {
-		t.Fatal("no automated group reported as automated")
+func TestAnyGroupRunning(t *testing.T) {
+	declared := GroupSnapshot{ID: "declared", NotRunning: true}
+	running := GroupSnapshot{ID: "running"}
+	if (Snapshot{}).AnyGroupRunning() || (Snapshot{Groups: []GroupSnapshot{declared}}).AnyGroupRunning() {
+		t.Fatal("stopped snapshot reported as running")
 	}
-	if !(Snapshot{Groups: []GroupSnapshot{manual, automated}}).AnyGroupAutomated() {
-		t.Fatal("automated group missed")
+	if !(Snapshot{Groups: []GroupSnapshot{declared, running}}).AnyGroupRunning() {
+		t.Fatal("running group missed")
 	}
 }
 

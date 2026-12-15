@@ -34,8 +34,8 @@ Overview cards show the current node with its latency, the steady-stream
 download results, the last switch with its reason and evidence, subscription
 usage, and health. The Mode and Switch policy cards are dropdowns that change
 only that setting; Steady stream uses the stream URL and interval already
-configured in Settings. Switching to or from Steady stream restarts Mihomo,
-which drops open connections. The activity view (top-bar menu or the Health
+configured in Settings. The probe listener is rendered under every policy, so
+switching policy does not restart Mihomo. The activity view (top-bar menu or the Health
 card) lists this session's sanitized diagnostics and the fields ClashPulse
 added, replaced, or removed in the active profile, with a reason but no
 values.
@@ -45,7 +45,9 @@ values.
 Proxies shows median latency, jitter, and failures per node for the chosen
 group. Enable group automation opts a managed `select` group into switching;
 picking a node by hand turns it off. Probe group runs a latency round now.
-Probe downloads runs a Steady stream round and needs that policy active.
+Probe downloads pulls the stream file through the group's nodes under any switch
+policy and needs Mihomo running; only the Steady stream policy lets those
+samples switch a node.
 
 ![GUI Subscriptions: subscription rows with status, usage, and actions](assets/screenshots/gui-subscriptions.png)
 

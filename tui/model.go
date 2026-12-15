@@ -436,12 +436,8 @@ func (m Model) HandleKey(key string) (Model, *ipc.Command, bool) {
 		}
 		return m, &ipc.Command{Kind: ipc.CommandManualProbe, GroupID: groupID}, false
 	case "stream_probe":
-		if m.snapshot.Snapshot.Monitor.SwitchPolicy != monitor.SwitchSteadyStream {
-			m.Notice = localize.T("Steady-stream probing is off; choose the steady_stream policy in Settings.")
-			return m, nil, false
-		}
-		if !m.snapshot.Snapshot.AnyGroupAutomated() {
-			m.Notice = localize.T("No group is automated; enable automation on a group to probe downloads.")
+		if !m.snapshot.Snapshot.AnyGroupRunning() {
+			m.Notice = localize.T("Mihomo is not running; start it to probe downloads.")
 			return m, nil, false
 		}
 		return m, command(ipc.CommandStreamProbe), false

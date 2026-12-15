@@ -45,7 +45,7 @@ func TestManagedProxyGroupSelectionSendsIntent(t *testing.T) {
 	}
 }
 
-func TestStreamProbeButtonFollowsSteadyStreamPolicy(t *testing.T) {
+func TestStreamProbeButtonFollowsRunningGroups(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 	view := newDesktopUI(t.Context(), "", app.NewWindow("ClashPulse"))
@@ -53,18 +53,24 @@ func TestStreamProbeButtonFollowsSteadyStreamPolicy(t *testing.T) {
 	if !button.Disabled() {
 		t.Fatal("stream probe enabled before the service connected")
 	}
-	automated := []core.GroupSnapshot{{ID: "main", Type: "Selector", Selected: "alpha", Proxies: []string{"alpha"}, AutomationEnabled: true}}
-	steady := core.MonitorSnapshot{SwitchPolicy: monitor.SwitchSteadyStream}
-	// A round pulls only automated groups' nodes, so none means nothing to probe.
-	view.postSnapshot(core.Snapshot{Monitor: steady, Groups: []core.GroupSnapshot{{ID: "main", Type: "Selector", Selected: "alpha", Proxies: []string{"alpha"}}}})
+	running := []core.GroupSnapshot{{ID: "main", Type: "Selector", Selected: "alpha", Proxies: []string{"alpha"}}}
+	declared := []core.GroupSnapshot{{ID: "main", Type: "Selector", Proxies: []string{"alpha"}, NotRunning: true}}
+	view.postSnapshot(core.Snapshot{Groups: declared})
 	fyne.DoAndWait(func() {})
 	if !button.Disabled() {
-		t.Fatal("stream probe enabled with no automated group")
+		t.Fatal("stream probe enabled while Mihomo is not running")
 	}
-	view.postSnapshot(core.Snapshot{Monitor: steady, Groups: automated})
+	view.postSnapshot(core.Snapshot{Monitor: core.MonitorSnapshot{SwitchPolicy: monitor.SwitchLowestLatency}})
 	fyne.DoAndWait(func() {})
-	if button.Disabled() {
-		t.Fatal("stream probe disabled under steady_stream")
+	if !button.Disabled() {
+		t.Fatal("stream probe enabled with no group")
+	}
+	for _, policy := range monitor.SwitchPolicies {
+		view.postSnapshot(core.Snapshot{Monitor: core.MonitorSnapshot{SwitchPolicy: policy}, Groups: running})
+		fyne.DoAndWait(func() {})
+		if button.Disabled() {
+			t.Fatalf("stream probe disabled under %s", policy)
+		}
 	}
 	button.OnTapped()
 	select {
@@ -75,12 +81,6 @@ func TestStreamProbeButtonFollowsSteadyStreamPolicy(t *testing.T) {
 	default:
 		t.Fatal("stream probe sent nothing")
 	}
-	view.postSnapshot(core.Snapshot{Monitor: core.MonitorSnapshot{SwitchPolicy: monitor.SwitchLowestLatency}, Groups: automated})
-	fyne.DoAndWait(func() {})
-	if !button.Disabled() {
-		t.Fatal("stream probe enabled under lowest_latency")
-	}
-	view.postSnapshot(core.Snapshot{Monitor: steady, Groups: automated})
 	view.postDisconnected()
 	fyne.DoAndWait(func() {})
 	if !button.Disabled() {

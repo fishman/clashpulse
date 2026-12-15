@@ -16,7 +16,6 @@ import (
 	"github.com/fishman/clashpulse/core"
 	"github.com/fishman/clashpulse/ipc"
 	"github.com/fishman/clashpulse/localize"
-	"github.com/fishman/clashpulse/monitor"
 )
 
 const applicationID = "io.github.fishman.clashpulse"
@@ -350,7 +349,7 @@ func (d *desktopUI) postSnapshot(snapshot core.Snapshot) {
 		if first || !reflect.DeepEqual(previous.Groups, immutable.Groups) || !reflect.DeepEqual(previous.Proxies, immutable.Proxies) || previous.Monitor != immutable.Monitor {
 			d.proxyPage.update(immutable)
 		}
-		d.proxyPage.setStreamProbe(immutable.Monitor.SwitchPolicy == monitor.SwitchSteadyStream && immutable.AnyGroupAutomated())
+		d.proxyPage.setStreamProbe(immutable.AnyGroupRunning())
 		if first || !reflect.DeepEqual(previous.Subscriptions, immutable.Subscriptions) {
 			d.subPage.update(immutable.Subscriptions)
 		}

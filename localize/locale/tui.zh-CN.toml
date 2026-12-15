@@ -366,12 +366,6 @@ other = "此组的节点由 Mihomo 选择。"
 ["Select a group before requesting a probe."]
 other = "请先选择组，再请求测速。"
 
-["Steady-stream probing is off; choose the steady_stream policy in Settings."]
-other = "稳定流探测未开启；请在设置中选择 steady_stream 策略。"
-
-["No group is automated; enable automation on a group to probe downloads."]
-other = "没有启用自动切换的分组；请先为分组启用自动切换再探测下载。"
-
 ["Select a group before changing automation."]
 other = "请先选择组，再更改自动化设置。"
 
@@ -1089,3 +1083,6 @@ other = "立即检测所选服务"
 
 ["Mihomo is not running; selection is available once it starts"]
 other = "Mihomo 未运行；启动后才能选择"
+
+["Mihomo is not running; start it to probe downloads."]
+other = "Mihomo 未运行；请先启动再探测下载"

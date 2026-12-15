@@ -412,10 +412,10 @@ type Snapshot struct {
 	Services     []ServiceSnapshot
 }
 
-// AnyGroupAutomated reports whether any group has automatic switching on;
-// steady-stream rounds pull only those groups' nodes.
-func (s Snapshot) AnyGroupAutomated() bool {
-	return slices.ContainsFunc(s.Groups, func(group GroupSnapshot) bool { return group.AutomationEnabled })
+// AnyGroupRunning reports whether Mihomo reports at least one group, which a
+// stream probe needs: groups read from the profile alone have no listener.
+func (s Snapshot) AnyGroupRunning() bool {
+	return slices.ContainsFunc(s.Groups, func(group GroupSnapshot) bool { return !group.NotRunning })
 }
 
 func NewSnapshot(groups []GroupSnapshot) Snapshot {
