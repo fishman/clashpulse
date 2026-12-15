@@ -273,3 +273,13 @@ func TestDialFailuresProbeGroupEarlyUntilMonitorStops(t *testing.T) {
 		t.Fatal("log stream outlived the monitor")
 	}
 }
+
+func TestShowCommandBumpsShowRevision(t *testing.T) {
+	service := newBareRuntimeForTest(t)
+	before := service.snapshot.ShowRevision
+	service.runIntent(context.Background(), ipc.Command{Kind: ipc.CommandShow})
+	service.runIntent(context.Background(), ipc.Command{Kind: ipc.CommandShow})
+	if got := service.snapshot.ShowRevision; got != before+2 {
+		t.Fatalf("ShowRevision = %d, want %d", got, before+2)
+	}
+}

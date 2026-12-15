@@ -18,6 +18,7 @@ func TestCommandValidationBoundsIdentifiersAndSettings(t *testing.T) {
 		{Kind: CommandUpdateConfiguration, Config: &ConfigPatch{MonitorEnabled: new(true)}},
 		{Kind: CommandManualProbe, GroupID: "main"},
 		{Kind: CommandStreamProbe},
+		{Kind: CommandShow},
 		{Kind: CommandSelectGroup, GroupID: "main", ChoiceID: "proxy-a"},
 		{Kind: CommandSetAutomation, GroupID: "main", Automation: &AutomationSetting{Enabled: true}},
 		{Kind: CommandRefreshSubscription, SubscriptionID: "primary"},
@@ -41,6 +42,7 @@ func TestCommandValidationBoundsIdentifiersAndSettings(t *testing.T) {
 		{Kind: CommandSetAutoFastest},
 		{Kind: CommandSetAutoFastest, GroupID: "main", Automation: &AutomationSetting{Enabled: true}},
 		{Kind: CommandStreamProbe, GroupID: "main"},
+		{Kind: CommandShow, GroupID: "main"},
 		{Kind: CommandStreamProbe, Automation: &AutomationSetting{Enabled: true}},
 	}
 	for _, command := range invalidCommands {

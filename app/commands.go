@@ -196,6 +196,9 @@ func (s *runtimeService) execute(ctx context.Context, cmd ipc.Command) error {
 		return s.setService(ctx, cmd.Service)
 	case ipc.CommandCheckService:
 		return s.checkService(cmd.ServiceID)
+	case ipc.CommandShow:
+		s.snapshot.ShowRevision++
+		return nil
 	case ipc.CommandTestNotification:
 		// A pending test already covers this request.
 		select {

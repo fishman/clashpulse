@@ -384,9 +384,11 @@ type ServiceSnapshot struct {
 }
 
 type Snapshot struct {
-	Revision        uint64
-	ActiveSource    string
-	ServiceRunning  bool
+	Revision       uint64
+	ActiveSource   string
+	ServiceRunning bool
+	// ShowRevision grows on each show request; a window raises itself on change.
+	ShowRevision    uint64
 	ConfigOverrides []ConfigOverrideSnapshot
 	Groups          []GroupSnapshot
 	Proxies         []ProxySnapshot

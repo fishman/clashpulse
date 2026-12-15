@@ -17,7 +17,7 @@ import (
 
 const (
 	// ProtocolVersion is negotiated in the first frame on every connection.
-	ProtocolVersion uint16 = 14
+	ProtocolVersion uint16 = 15
 	// MaxFrameSize bounds both incoming and outgoing JSON frames.
 	MaxFrameSize = 1 << 20
 )
@@ -57,6 +57,9 @@ const (
 	CommandSetAutoFastest CommandKind = "set_auto_fastest"
 	// CommandStreamProbe runs a steady-stream download round now.
 	CommandStreamProbe CommandKind = "stream_probe"
+
+	// CommandShow asks the window to come to the front.
+	CommandShow CommandKind = "show"
 	// CommandSetService replaces one service check's settings.
 	CommandSetService CommandKind = "set_service"
 	// CommandCheckService checks one service on its selected node now.
@@ -252,7 +255,7 @@ func (c Command) validate() error {
 			(want != "filter" && c.FilterID != "")
 	}
 	switch c.Kind {
-	case CommandStart, CommandStop, CommandRestart, CommandReloadConfiguration, CommandTestNotification, CommandAuthorizeTun, CommandStreamProbe:
+	case CommandStart, CommandStop, CommandRestart, CommandReloadConfiguration, CommandTestNotification, CommandAuthorizeTun, CommandStreamProbe, CommandShow:
 		if c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget("") {
 			return errors.New("unexpected command fields")
 		}
