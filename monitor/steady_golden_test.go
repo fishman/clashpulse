@@ -85,7 +85,7 @@ func TestStreamTargetsGolden(t *testing.T) {
 	history["auto"]["bad"] = []Sample{{Group: "auto", Proxy: "bad", FinishedAt: time.Unix(2, 0), Outcome: OutcomeTimeout}}
 	members := map[string]bool{"sel": true, "a": true, "b": true, "c": true, "bad": true}
 	lastPull := map[string]time.Time{"b": time.Unix(50, 0), "c": time.Unix(40, 0)}
-	got := fmt.Sprint(streamTargets([]GroupState{group}, history, members, lastPull, policy.WindowSize, 0))
+	got := fmt.Sprint(streamTargets([]GroupState{group}, history, members, lastPull, policy.WindowSize, 0, false))
 	if want := "[sel a c b]"; got != want {
 		t.Fatalf("targets = %s, want %s", got, want)
 	}

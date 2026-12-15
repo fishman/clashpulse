@@ -48,7 +48,7 @@ func TestStreamTargetsSelectedThenEveryCandidate(t *testing.T) {
 	groups := []GroupState{{Group: "auto", Selected: "e", Proxies: []string{"a", "b", "c", "d", "e"}, ProbeEnabled: true, AutomationEnabled: true}}
 	history := latencyHistory("auto", map[string]time.Duration{"a": 300, "b": 100, "c": 200, "d": 50, "e": 400})
 	members := map[string]bool{"a": true, "b": true, "c": true, "d": true, "e": true}
-	got := streamTargets(groups, history, members, nil, 5, 0)
+	got := streamTargets(groups, history, members, nil, 5, 0, false)
 	if !slices.Equal(got, []string{"e", "d", "b", "c", "a"}) {
 		t.Fatalf("targets = %v", got)
 	}
@@ -57,7 +57,7 @@ func TestStreamTargetsSelectedThenEveryCandidate(t *testing.T) {
 func TestStreamTargetsSkipNonMembers(t *testing.T) {
 	groups := []GroupState{{Group: "auto", Selected: "a", Proxies: []string{"a", "DIRECT", "nested"}, ProbeEnabled: true, AutomationEnabled: true}}
 	history := latencyHistory("auto", map[string]time.Duration{"a": 100, "DIRECT": 1, "nested": 2})
-	got := streamTargets(groups, history, map[string]bool{"a": true}, nil, 5, 0)
+	got := streamTargets(groups, history, map[string]bool{"a": true}, nil, 5, 0, false)
 	if !slices.Equal(got, []string{"a"}) {
 		t.Fatalf("targets = %v, want only probe-group members", got)
 	}
@@ -74,7 +74,7 @@ func TestStreamRoundDeduplicatesSharedNodes(t *testing.T) {
 			history[group] = h
 		}
 	}
-	got := streamTargets(groups, history, map[string]bool{"shared": true, "x": true, "y": true}, nil, 5, 0)
+	got := streamTargets(groups, history, map[string]bool{"shared": true, "x": true, "y": true}, nil, 5, 0, false)
 	if !slices.Equal(got, []string{"shared", "x", "y"}) {
 		t.Fatalf("targets = %v", got)
 	}
@@ -96,12 +96,12 @@ func TestStreamTargetsCapAtEight(t *testing.T) {
 			history[group] = h
 		}
 	}
-	got := streamTargets(groups, history, members, nil, 5, 0)
+	got := streamTargets(groups, history, members, nil, 5, 0, false)
 	want := []string{"g1-sel", "g2-sel", "g3-sel", "g1-a", "g2-a", "g3-a", "g1-b", "g2-b"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("round 0 targets = %v, want %v", got, want)
 	}
-	got = streamTargets(groups, history, members, nil, 5, 1)
+	got = streamTargets(groups, history, members, nil, 5, 1, false)
 	want = []string{"g1-sel", "g2-sel", "g3-sel", "g2-a", "g3-a", "g1-a", "g2-b", "g3-b"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("round 1 targets = %v, want rotation starting at g2: %v", got, want)
@@ -234,13 +234,61 @@ func TestRequestStreamRunsAnImmediateRound(t *testing.T) {
 	}
 }
 
-func TestRequestStreamRequiresSteadyStreamPolicy(t *testing.T) {
+func TestRequestStreamWithoutStreamerIsUnavailable(t *testing.T) {
 	scheduler, err := NewScheduler(DefaultPolicy(), instantProber{}, nil, func(Batch) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := scheduler.RequestStream(); !errors.Is(err, ErrStreamProbeUnavailable) {
-		t.Fatalf("RequestStream under %s = %v", DefaultPolicy().SwitchPolicy, err)
+		t.Fatalf("RequestStream without a streamer = %v", err)
+	}
+}
+
+// A download probe is a measurement under every policy; only steady_stream
+// lets it decide a switch.
+func TestRequestStreamMeasuresWithoutDecidingUnderOtherPolicies(t *testing.T) {
+	for _, switchPolicy := range []string{SwitchLowestLatency, SwitchFailover} {
+		for _, automated := range []bool{false, true} {
+			streamer := &recordingStreamer{outcome: map[string]StreamOutcome{"alpha": StreamReset}}
+			batches := make(chan Batch, 16)
+			policy := DefaultPolicy()
+			policy.SwitchPolicy, policy.Interval, policy.Jitter = switchPolicy, time.Hour, 0
+			scheduler, err := NewScheduler(policy, instantProber{}, streamer, func(b Batch) { batches <- b })
+			if err != nil {
+				t.Fatal(err)
+			}
+			scheduler.SetStreamMembers([]string{"alpha", "beta"})
+			if err := scheduler.SetGroups([]GroupState{{Group: "auto", Selected: "alpha", Proxies: []string{"alpha", "beta"}, ProbeEnabled: true, AutomationEnabled: automated}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := scheduler.RequestStream(); err != nil {
+				t.Fatalf("%s: %v", switchPolicy, err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- scheduler.Run(ctx) }()
+			deadline := time.After(5 * time.Second)
+			var got Batch
+		wait:
+			for {
+				select {
+				case batch := <-batches:
+					if len(batch.Streams) > 0 {
+						got = batch
+						break wait
+					}
+				case <-deadline:
+					cancel()
+					<-done
+					t.Fatalf("%s automated=%t: no stream samples", switchPolicy, automated)
+				}
+			}
+			cancel()
+			<-done
+			if len(got.Decisions) != 0 {
+				t.Fatalf("%s automated=%t: stream round decided %+v", switchPolicy, automated, got.Decisions)
+			}
+		}
 	}
 }
 
@@ -252,7 +300,7 @@ func TestStreamTargetsFairPulls(t *testing.T) {
 	history := latencyHistory("auto", map[string]time.Duration{"sel": 10, "a": 400, "b": 300, "c": 200, "d": 100})
 	history["auto"]["bad"] = []Sample{testSample(policy, "auto", "bad", 50*time.Millisecond, 1), {Group: "auto", Proxy: "bad", FinishedAt: time.Unix(2, 0), Outcome: OutcomeTimeout}}
 	members := map[string]bool{"sel": true, "a": true, "b": true, "c": true, "d": true, "bad": true}
-	got := streamTargets(groups, history, members, nil, 5, 0)
+	got := streamTargets(groups, history, members, nil, 5, 0, false)
 	if !slices.Equal(got, []string{"sel", "d", "c", "b", "a"}) {
 		t.Fatalf("targets = %v, want selected, then all four good candidates, never the failed one", got)
 	}
@@ -270,7 +318,7 @@ func TestStreamTargetsFairPulls(t *testing.T) {
 	lastPull := map[string]time.Time{}
 	pulled := map[string]int{}
 	for round := range 3 {
-		for _, proxy := range streamTargets(groups, history, manyMembers, lastPull, 5, round) {
+		for _, proxy := range streamTargets(groups, history, manyMembers, lastPull, 5, round, false) {
 			pulled[proxy]++
 			lastPull[proxy] = time.Unix(int64(100+round), 0)
 		}

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -25,9 +26,9 @@ type StreamProber interface {
 // failures, so an outage cannot turn into a continuous probe storm.
 const DialFailureProbeSpacing = 15 * time.Second
 
-// ErrStreamProbeUnavailable rejects a stream round request under a policy that
-// does not stream.
-var ErrStreamProbeUnavailable = errors.New("monitor: steady-stream probing is not enabled")
+// ErrStreamProbeUnavailable rejects a stream round request when Mihomo offers
+// no stream prober (no pinned listener).
+var ErrStreamProbeUnavailable = errors.New("monitor: stream probing is unavailable")
 
 type Scheduler struct {
 	policy   Policy
@@ -144,9 +145,10 @@ func (s *Scheduler) Request(group string) error {
 	return nil
 }
 
-// RequestStream asks for a stream round once no other round runs.
+// RequestStream asks for a stream round once no other round runs; only
+// steady_stream lets it decide a switch.
 func (s *Scheduler) RequestStream() error {
-	if s.policy.SwitchPolicy != SwitchSteadyStream {
+	if s.streamer == nil {
 		return ErrStreamProbeUnavailable
 	}
 	s.mu.Lock()
@@ -267,7 +269,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	steady := s.policy.SwitchPolicy == SwitchSteadyStream
 	var streamJobs chan string
 	var streamResults chan StreamSample
-	if steady {
+	if s.streamer != nil {
 		streamJobs = make(chan string)
 		streamResults = make(chan StreamSample, 1)
 		workers.Add(1)
@@ -411,7 +413,8 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			}
 			active = len(activeGroups) > 0
 			streamDue := !streamNext.IsZero() && !time.Now().Before(streamNext)
-			if steady && !active && !streamActive && (streamRequested || streamDue) {
+			if s.streamer != nil && !active && !streamActive && (streamRequested || steady && streamDue) {
+				requested := streamRequested
 				streamRequested = false
 				groups := make([]GroupState, 0, len(runtimes))
 				histories := make(map[string]map[string][]Sample, len(runtimes))
@@ -423,7 +426,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 				members := s.members
 				streamGeneration = s.generation
 				s.mu.Unlock()
-				streamPending = streamTargets(groups, histories, members, streamLastPull, s.policy.WindowSize, streamRound)
+				streamPending = streamTargets(groups, histories, members, streamLastPull, s.policy.WindowSize, streamRound, requested)
 				streamRound++
 				if !streamNext.IsZero() {
 					streamNext = time.Now().Add(s.policy.StreamInterval + s.jitter())
@@ -514,7 +517,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 				batch.StreamStability = append(batch.StreamStability, MeasureStreams(pulled.Proxy, streamHistory[pulled.Proxy], s.policy.WindowSize))
 			}
 			for _, name := range sortedGroupNames(runtimes) {
-				if runtime := runtimes[name]; runtime.state.AutomationEnabled {
+				if runtime := runtimes[name]; steady && runtime.state.AutomationEnabled {
 					state := runtime.state
 					// Streaks live here: app refreshes of the group state drop them.
 					if runtime.speedSelected == state.Selected {
@@ -681,7 +684,9 @@ func pruneStreams(samples []StreamSample, cutoff time.Time, windowSize int) []St
 // streamTargets picks one round's pulls: each automated group's selected node,
 // then its candidates with a good latest probe, groups interleaved from a
 // rotating start. Least recently pulled goes first, so the cap rotates fairly.
-func streamTargets(groups []GroupState, history map[string]map[string][]Sample, members map[string]bool, lastPull map[string]time.Time, windowSize, round int) []string {
+// A requested round with no automated group pulls every group instead.
+func streamTargets(groups []GroupState, history map[string]map[string][]Sample, members map[string]bool, lastPull map[string]time.Time, windowSize, round int, requested bool) []string {
+	all := requested && !slices.ContainsFunc(groups, func(group GroupState) bool { return group.AutomationEnabled })
 	var out []string
 	seen := map[string]bool{}
 	add := func(proxy string) {
@@ -691,7 +696,7 @@ func streamTargets(groups []GroupState, history map[string]map[string][]Sample, 
 		}
 	}
 	for _, group := range groups {
-		if group.AutomationEnabled {
+		if all || group.AutomationEnabled {
 			add(group.Selected)
 		}
 	}
@@ -702,7 +707,7 @@ func streamTargets(groups []GroupState, history map[string]map[string][]Sample, 
 	}
 	var candidates [][]ranked
 	for _, group := range groups {
-		if !group.AutomationEnabled {
+		if !all && !group.AutomationEnabled {
 			continue
 		}
 		var fastest []ranked
