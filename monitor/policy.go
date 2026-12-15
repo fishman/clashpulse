@@ -26,7 +26,12 @@ const (
 	MinStreamInterval = 4 * time.Minute
 	StreamCandidates  = 3
 	StreamPullCap     = 8
-	DefaultStreamURL  = "https://speed.cloudflare.com/__down?bytes=262144"
+	// A steady candidate must complete SteadyMinCompletedPulls pulls with no
+	// interruption and beat the selected node's median throughput by
+	// SteadySpeedGainPercent to replace a healthy node.
+	SteadySpeedGainPercent  = 30
+	SteadyMinCompletedPulls = 3
+	DefaultStreamURL        = "https://speed.cloudflare.com/__down?bytes=262144"
 )
 
 type Policy struct {
@@ -85,6 +90,9 @@ func (p Policy) Validate() error {
 			return fmt.Errorf("monitor policy: stream interval must be between 4m and 24h")
 		}
 	}
+	if p.SwitchPolicy == SwitchSteadyStream && p.WindowSize < SteadyMinCompletedPulls {
+		return fmt.Errorf("monitor policy: steady_stream needs a window of at least %d pulls", SteadyMinCompletedPulls)
+	}
 	if p.Interval <= 0 {
 		return fmt.Errorf("monitor policy: interval must be positive")
 	}
@@ -139,6 +147,7 @@ const (
 	ReasonSwitchCandidate     = "materially better candidate"
 
 	ReasonSteadierStream         = "steadier HTTPS downloads"
+	ReasonSteadierSpeed          = "faster HTTPS downloads"
 	ReasonSelectedStreamsHealthy = "selected node completes its downloads"
 )
 

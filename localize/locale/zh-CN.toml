@@ -450,3 +450,6 @@ other = "已切换：服务检测持续失败"
 
 ["service.exhausted"]
 other = "未找到可用于该服务的节点"
+
+["faster HTTPS downloads"]
+other = "HTTPS 下载更快"

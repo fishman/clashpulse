@@ -35,21 +35,15 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 	}
 	selected := MeasureStreams(state.Selected, windows[state.Selected], 0)
 	interrupted := selected.Samples - selected.Completed
+	latencyByProxy := latencyMedians(policy, state, latency)
 	if interrupted < policy.MaxFailures {
+		if best := fasterCandidate(state, windows, selected, latencyByProxy); best != "" {
+			return steadySwitch(decision, state, windows, latency, best, ReasonSteadierSpeed)
+		}
 		if selected.Samples > 0 {
 			decision.Reason = ReasonSelectedStreamsHealthy
 		}
 		return decision
-	}
-	latencyByProxy := make(map[string]time.Duration)
-	byProxy := make(map[string][]Sample)
-	for _, sample := range latency {
-		if sample.Group == state.Group {
-			byProxy[sample.Proxy] = append(byProxy[sample.Proxy], sample)
-		}
-	}
-	for proxy, samples := range byProxy {
-		latencyByProxy[proxy] = MeasureStability(recent(samples, policy.WindowSize), 0).Median
 	}
 	type candidate struct {
 		name  string
@@ -85,8 +79,58 @@ func DecideSteady(policy Policy, state GroupState, latency []Sample, streams map
 		}
 		return a.name < b.name
 	})
-	best := eligible[0].name
-	decision.Switch, decision.New, decision.Reason = true, best, ReasonSteadierStream
+	return steadySwitch(decision, state, windows, latency, eligible[0].name, ReasonSteadierStream)
+}
+
+func latencyMedians(policy Policy, state GroupState, latency []Sample) map[string]time.Duration {
+	byProxy := make(map[string][]Sample)
+	for _, sample := range latency {
+		if sample.Group == state.Group {
+			byProxy[sample.Proxy] = append(byProxy[sample.Proxy], sample)
+		}
+	}
+	medians := make(map[string]time.Duration, len(byProxy))
+	for proxy, samples := range byProxy {
+		medians[proxy] = MeasureStability(recent(samples, policy.WindowSize), 0).Median
+	}
+	return medians
+}
+
+// fasterCandidate picks, among nodes with no interruption and enough completed
+// pulls, the one whose median throughput beats a measured selected node by
+// SteadySpeedGainPercent; ties go to lower latency, then name. "" means none.
+func fasterCandidate(state GroupState, windows map[string][]StreamSample, selected StreamStability, latencyByProxy map[string]time.Duration) string {
+	if selected.MedianThroughput <= 0 {
+		return ""
+	}
+	var best string
+	var bestStats StreamStability
+	for _, proxy := range state.Proxies {
+		stats := MeasureStreams(proxy, windows[proxy], 0)
+		if proxy == state.Selected || stats.Completed < SteadyMinCompletedPulls || stats.Samples != stats.Completed ||
+			stats.MedianThroughput*100 < selected.MedianThroughput*(100+SteadySpeedGainPercent) {
+			continue
+		}
+		if best != "" && !fasterThan(stats, bestStats, latencyByProxy[proxy], latencyByProxy[best], proxy, best) {
+			continue
+		}
+		best, bestStats = proxy, stats
+	}
+	return best
+}
+
+func fasterThan(a, b StreamStability, la, lb time.Duration, nameA, nameB string) bool {
+	if a.MedianThroughput != b.MedianThroughput {
+		return a.MedianThroughput > b.MedianThroughput
+	}
+	if la != lb && la > 0 && lb > 0 {
+		return la < lb
+	}
+	return nameA < nameB
+}
+
+func steadySwitch(decision Decision, state GroupState, windows map[string][]StreamSample, latency []Sample, best, reason string) Decision {
+	decision.Switch, decision.New, decision.Reason = true, best, reason
 	decision.Streams = append(append([]StreamSample(nil), windows[state.Selected]...), windows[best]...)
 	for _, sample := range latency {
 		if sample.Group == state.Group && (sample.Proxy == state.Selected || sample.Proxy == best) {

@@ -151,3 +151,84 @@ func TestMeasureStreamsUsesWindowAndMedianThroughput(t *testing.T) {
 		t.Fatalf("stats = %+v", stats)
 	}
 }
+
+// speedPulls builds completed pulls at kbps KiB/s followed by extra outcomes.
+func speedPulls(proxy string, kbps int, outcomes ...StreamOutcome) []StreamSample {
+	samples := pulls(proxy, outcomes...)
+	for i := range samples {
+		samples[i].Duration = time.Duration(float64(samples[i].Bytes) / float64(kbps*1024) * float64(time.Second))
+	}
+	return samples
+}
+
+func TestDecideSteadySwitchesOnSpeedGain(t *testing.T) {
+	policy := steadyPolicy()
+	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
+	for _, test := range []struct {
+		name      string
+		candidate []StreamSample
+		selected  []StreamSample
+		want      bool
+	}{
+		{"+51% three pulls", speedPulls("beta", 526, ok3...), speedPulls("alpha", 348, ok3...), true},
+		{"+26% below gain", speedPulls("beta", 440, ok3...), speedPulls("alpha", 348, ok3...), false},
+		{"+35% two pulls", speedPulls("beta", 470, StreamSuccess, StreamSuccess), speedPulls("alpha", 348, ok3...), false},
+		{"+72% one interruption", speedPulls("beta", 600, StreamSuccess, StreamReset, StreamSuccess, StreamSuccess), speedPulls("alpha", 348, ok3...), false},
+		{"selected unmeasured", speedPulls("beta", 600, ok3...), withThroughput(pulls("alpha", ok3...), 0), false},
+	} {
+		decision := DecideSteady(policy, testGroup(), nil, map[string][]StreamSample{"alpha": test.selected, "beta": test.candidate}, time.Unix(200, 0))
+		if decision.Switch != test.want {
+			t.Errorf("%s: decision = %+v, want switch %t", test.name, decision, test.want)
+		}
+		if test.want && (decision.New != "beta" || decision.Reason != ReasonSteadierSpeed || len(decision.Streams) != 6) {
+			t.Errorf("%s: decision = %+v, want speed switch to beta with both windows as evidence", test.name, decision)
+		}
+	}
+}
+
+func TestDecideSteadySpeedPathPicksFastestThenLatencyThenName(t *testing.T) {
+	policy := steadyPolicy()
+	state := testGroup()
+	state.Proxies = []string{"alpha", "beta", "gamma", "delta"}
+	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
+	streams := map[string][]StreamSample{
+		"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...),
+		"gamma": speedPulls("gamma", 700, ok3...), "delta": speedPulls("delta", 700, ok3...),
+	}
+	latency := []Sample{testSample(policy, "auto", "gamma", 300*time.Millisecond, 100), testSample(policy, "auto", "delta", 90*time.Millisecond, 100)}
+	if d := DecideSteady(policy, state, latency, streams, time.Unix(200, 0)); d.New != "delta" || d.Reason != ReasonSteadierSpeed {
+		t.Fatalf("latency tie-break: %+v", d)
+	}
+	if d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0)); d.New != "delta" {
+		t.Fatalf("name tie-break: %+v", d)
+	}
+	delete(streams, "delta")
+	if d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0)); d.New != "gamma" {
+		t.Fatalf("faster candidate not chosen: %+v", d)
+	}
+}
+
+func TestDecideSteadySpeedPathHonorsCooldown(t *testing.T) {
+	policy := steadyPolicy()
+	policy.Cooldown = time.Minute
+	state := testGroup()
+	state.LastSwitchAt = time.Unix(190, 0)
+	ok3 := []StreamOutcome{StreamSuccess, StreamSuccess, StreamSuccess}
+	streams := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...)}
+	if d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0)); d.Switch || d.Reason != ReasonCooldown {
+		t.Fatalf("cooldown: %+v", d)
+	}
+}
+
+func TestPolicyRequiresWindowForSteadySpeedPulls(t *testing.T) {
+	policy := steadyPolicy()
+	policy.WindowSize = SteadyMinCompletedPulls - 1
+	policy.MaxFailures, policy.ConsecutiveBadSamples, policy.MinCandidateSamples = 1, 1, 2
+	if err := policy.Validate(); err == nil {
+		t.Fatal("steady_stream window too small for the speed path accepted")
+	}
+	policy.SwitchPolicy = SwitchFailover
+	if err := policy.Validate(); err != nil {
+		t.Fatalf("window rule leaked into %s: %v", policy.SwitchPolicy, err)
+	}
+}
