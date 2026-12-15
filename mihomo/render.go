@@ -214,6 +214,7 @@ func RenderWithGroups(profile []byte, intent config.Snapshot, paths ManagedPaths
 	if err := renderURLTestDelays(document, intent.Mihomo); err != nil {
 		return nil, nil, err
 	}
+	applyVergeDefaults(document, intent.Tun.Enabled)
 	encoded, err := yaml.Marshal(document)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mihomo: encode generated configuration: %w", err)

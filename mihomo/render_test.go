@@ -319,7 +319,7 @@ func TestExplainOverridesRedactsSourceValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ConfigOverride{{Key: "mixed-port", Change: "replaced"}, {Key: "port", Change: "added"}, {Key: "socks-port", Change: "added"}, {Key: "external-controller", Change: "replaced"}, {Key: "secret", Change: "replaced"}, {Key: "allow-lan", Change: "replaced"}, {Key: "bind-address", Change: "replaced"}, {Key: "dns.listen", Change: "replaced"}, {Key: "external-controller-tls", Change: "removed"}}
+	want := []ConfigOverride{{Key: "mixed-port", Change: "replaced"}, {Key: "port", Change: "added"}, {Key: "socks-port", Change: "added"}, {Key: "external-controller", Change: "replaced"}, {Key: "secret", Change: "replaced"}, {Key: "allow-lan", Change: "replaced"}, {Key: "bind-address", Change: "replaced"}, {Key: "dns.listen", Change: "replaced"}, {Key: "external-controller-tls", Change: "removed"}, {Key: "dns.fake-ip-filter", Change: "added"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("override fields = %+v, want %+v", got, want)
 	}
@@ -690,5 +690,58 @@ func TestRenderWithGroupsListsRenderedGroupsInOrder(t *testing.T) {
 	}
 	if len(groups) != 2 || groups[0].Name != "main" || groups[0].Type != "select" || strings.Join(groups[0].Proxies, ",") != "b,a,DIRECT" || groups[1].Name != "auto" || groups[0].Selected != "" {
 		t.Fatalf("groups = %+v", groups)
+	}
+}
+
+func renderDefaults(t *testing.T, profile string, intent config.Snapshot) map[string]any {
+	t.Helper()
+	got, err := Render([]byte(profile), intent, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{SupportsTUN: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rendered map[string]any
+	if err := yaml.Unmarshal(got, &rendered); err != nil {
+		t.Fatal(err)
+	}
+	return rendered
+}
+
+func TestRenderAddsClashVergeDefaults(t *testing.T) {
+	rendered := renderDefaults(t, "proxies:\n  - name: a\n    type: direct\ndns:\n  nameserver: [192.0.2.53]\n", config.Snapshot{})
+	dns, _ := rendered["dns"].(map[string]any)
+	profile, _ := rendered["profile"].(map[string]any)
+	filter, _ := dns["fake-ip-filter"].([]any)
+	if rendered["ipv6"] != true || rendered["unified-delay"] != true || profile["store-selected"] != true ||
+		dns["prefer-h3"] != true || dns["use-system-hosts"] != true || dns["ipv6"] != true || len(filter) == 0 || filter[0] != "*.lan" {
+		t.Fatalf("defaults missing: %v", rendered)
+	}
+	// Controller exposure is not a Clash Verge default.
+	if rendered["allow-lan"] != false || rendered["external-controller"] != "127.0.0.1:9090" || rendered["bind-address"] != "127.0.0.1" || rendered["listeners"] != nil {
+		t.Fatalf("exposure changed: %v", rendered)
+	}
+	// Without a DNS section the defaults never create one.
+	if bare := renderDefaults(t, "proxies:\n  - name: a\n    type: direct\n", config.Snapshot{}); bare["dns"] != nil || bare["ipv6"] != true {
+		t.Fatalf("bare profile = %v", bare)
+	}
+}
+
+func TestRenderKeepsSourceValuesOverClashVergeDefaults(t *testing.T) {
+	rendered := renderDefaults(t, "proxies:\n  - name: a\n    type: direct\nipv6: false\nunified-delay: false\nprofile:\n  store-selected: false\ndns:\n  ipv6: false\n  prefer-h3: false\n  use-system-hosts: false\n  fake-ip-filter: [+.example.com]\n  nameserver: [192.0.2.53]\n", config.Snapshot{})
+	dns, _ := rendered["dns"].(map[string]any)
+	profile, _ := rendered["profile"].(map[string]any)
+	filter, _ := dns["fake-ip-filter"].([]any)
+	if rendered["ipv6"] != false || rendered["unified-delay"] != false || profile["store-selected"] != false ||
+		dns["ipv6"] != false || dns["prefer-h3"] != false || dns["use-system-hosts"] != false || len(filter) != 1 || filter[0] != "+.example.com" {
+		t.Fatalf("source values replaced: %v", rendered)
+	}
+}
+
+func TestRenderTunKeepsItsOwnFakeIPFilter(t *testing.T) {
+	intent := config.Snapshot{Tun: config.Tun{Enabled: true, Stack: "gvisor", DNSMode: core.TunDNSFakeIP}}
+	rendered := renderDefaults(t, "proxies:\n  - name: a\n    type: direct\ndns:\n  enhanced-mode: fake-ip\n  nameserver: [192.0.2.53]\n", intent)
+	dns, _ := rendered["dns"].(map[string]any)
+	filter, _ := dns["fake-ip-filter"].([]any)
+	if dns["prefer-h3"] != nil || dns["ipv6"] != nil || len(filter) != 6 || filter[5] != "+.pool.ntp.org" {
+		t.Fatalf("TUN DNS overwritten: %v", dns)
 	}
 }
