@@ -1125,7 +1125,7 @@ func validResourceCombination(kind, format, ruleType string) bool {
 }
 
 func validResourceSource(raw string) bool {
-	if raw == "" || len(raw) > 4096 || strings.ContainsAny(raw, "\x00\r\n") {
+	if raw == "" || len(raw) > 4096 || core.HasControl(raw) {
 		return false
 	}
 	if filepath.IsAbs(raw) {
@@ -1228,7 +1228,7 @@ func (e *filterEditor) command() (ipc.Command, bool, error) {
 		return ipc.Command{}, false, errors.New(localize.T("managed resource ID must be a stable ID"))
 	}
 	target := strings.TrimSpace(e.target.Text)
-	if target == "" || len(target) > 128 || strings.ContainsAny(target, ",\r\n\t\x00") {
+	if target == "" || len(target) > 128 || core.UnsafeTarget(target) {
 		return ipc.Command{}, false, errors.New(localize.T("target must contain 1-128 characters and no commas or control characters"))
 	}
 	patch := &ipc.FilterEdit{}
@@ -1532,7 +1532,7 @@ func (p *settingsPage) editBinaryPath() {
 			return
 		}
 		path := strings.TrimSpace(input.Text)
-		if !filepath.IsAbs(path) || len(path) > 4096 || strings.ContainsAny(path, "\x00\r\n") {
+		if !filepath.IsAbs(path) || len(path) > 4096 || core.HasControl(path) {
 			showError(errors.New(localize.T("select an absolute executable path")), p.window)
 			return
 		}

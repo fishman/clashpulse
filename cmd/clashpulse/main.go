@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/fishman/clashpulse/core"
 	"os"
 	"os/signal"
 	"syscall"
@@ -35,7 +36,7 @@ func main() {
 		// A running service validates what it downloads, so download through it
 		// is a full refresh; it still never activates.
 		download: func(ctx context.Context, id string, show bool) error {
-			if handled, err := serviceRefresh(ctx, ipc.DefaultEndpoint(), "subscription", id, show); handled {
+			if handled, err := serviceRefresh(ctx, ipc.DefaultEndpoint(), core.KindSubscription, id, show); handled {
 				return err
 			}
 			return app.DownloadWithOptions(ctx, id, app.RefreshOptions{ShowResponse: show})

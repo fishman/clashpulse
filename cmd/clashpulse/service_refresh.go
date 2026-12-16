@@ -53,14 +53,14 @@ func serviceRefresh(ctx context.Context, endpoint, kind, id string, showResponse
 
 func refreshCommands(snapshot core.Snapshot, kind, id string) ([]ipc.Command, error) {
 	var commands []ipc.Command
-	if kind == "" || kind == "subscription" {
+	if kind == "" || kind == core.KindSubscription {
 		for _, item := range snapshot.Subscriptions {
 			if id == "" && item.Enabled || id != "" && item.ID == id {
 				commands = append(commands, ipc.Command{Kind: ipc.CommandRefreshSubscription, SubscriptionID: item.ID})
 			}
 		}
 	}
-	if kind == "" || kind == "resource" {
+	if kind == "" || kind == core.KindResource {
 		for _, item := range snapshot.Resources {
 			if id == "" && item.Enabled || id != "" && item.ID == id {
 				commands = append(commands, ipc.Command{Kind: ipc.CommandRefreshResource, ResourceID: item.ID})
@@ -97,9 +97,9 @@ func waitFinished(ctx context.Context, client *ipc.Client, jobID string) (string
 }
 
 func refreshFailure(snapshot core.Snapshot, command ipc.Command, state string) error {
-	kind, id, reason, kept := "resource", command.ResourceID, "", ""
+	kind, id, reason, kept := core.KindResource, command.ResourceID, "", ""
 	if command.SubscriptionID != "" {
-		kind, id = "subscription", command.SubscriptionID
+		kind, id = core.KindSubscription, command.SubscriptionID
 		for _, item := range snapshot.Subscriptions {
 			if item.ID == id {
 				reason, kept = item.LastFailure, item.HashPrefix

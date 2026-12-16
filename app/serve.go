@@ -319,7 +319,7 @@ func (s *runtimeService) run(ctx context.Context, startup func(context.Context) 
 			if jobID != "" {
 				s.finishServiceIntent(jobID, cmd, err)
 			} else {
-				s.reportError("resource", err)
+				s.reportError(core.KindResource, err)
 			}
 		}
 	}
@@ -385,7 +385,7 @@ func (s *runtimeService) run(ctx context.Context, startup func(context.Context) 
 				s.finishServiceIntent(record.jobID, record.command, err)
 			} else if record.scheduled {
 				if err != nil {
-					s.reportError("resource", err)
+					s.reportError(core.KindResource, err)
 				} else {
 					s.completeScheduledResourceRefresh()
 					s.publish()

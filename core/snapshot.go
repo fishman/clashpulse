@@ -483,3 +483,10 @@ const (
 
 func IsSelectType(kind string) bool  { return kind == controllerSelector || kind == GroupSelect }
 func IsURLTestType(kind string) bool { return kind == controllerURLTest || kind == GroupURLTest }
+
+// Kinds of managed source, as commands, refreshes, and diagnostics name them.
+const (
+	KindSubscription = "subscription"
+	KindResource     = "resource"
+	KindFilter       = "filter"
+)

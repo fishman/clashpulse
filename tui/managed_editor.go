@@ -119,7 +119,7 @@ func managedFormIntent(modal *Modal) (*ipc.Command, string) {
 				}
 				patch.RuleType = &value
 			case "url":
-				if strings.ContainsAny(value, "\x00\r\n") || value != "" && !validManagedResourceSource(value) {
+				if core.HasControl(value) || value != "" && !validManagedResourceSource(value) {
 					return nil, localize.T("Source must be HTTPS without credentials or an absolute local path.")
 				}
 				if value != "" {
@@ -207,7 +207,7 @@ func managedFormIntent(modal *Modal) (*ipc.Command, string) {
 			}
 			patch.Format = &value
 		case "target":
-			if len(value) > 128 || value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, ",\r\n\t\x00") {
+			if len(value) > 128 || value == "" || strings.TrimSpace(value) != value || core.UnsafeTarget(value) {
 				return nil, localize.T("Target is required and cannot contain commas or control characters.")
 			}
 			patch.Target = &value

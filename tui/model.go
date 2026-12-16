@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -610,7 +609,7 @@ func (m Model) handleModalKey(key string) (Model, *ipc.Command, bool) {
 	if key == "enter" {
 		if m.Modal.Kind == ModalBinary {
 			value := m.Modal.Input
-			if value != "system" && value != "bundled" && (!filepath.IsAbs(value) || len(value) > 4096 || strings.ContainsAny(value, "\x00\r\n")) {
+			if value != "system" && value != "bundled" && (!filepath.IsAbs(value) || len(value) > 4096 || core.HasControl(value)) {
 				m.Notice = localize.T("Select system, bundled, or an absolute executable path.")
 				return m, nil, false
 			}
@@ -676,7 +675,7 @@ func (m Model) openMonitorModal(_ monitorField) Model {
 
 func monitorSettingPatch(field monitorField, input string) (*ipc.ConfigPatch, string) {
 	if field == monitorTestURL {
-		if input == "" || len(input) > 2048 || strings.ContainsAny(input, "\x00\r\n") {
+		if input == "" || len(input) > 2048 || core.HasControl(input) {
 			return nil, localize.T("Monitor test URL must be 1-2048 bytes without line breaks.")
 		}
 		return &ipc.ConfigPatch{MonitorTestURL: &input}, ""
@@ -782,8 +781,7 @@ func monitorFormIntent(modal *Modal) (*ipc.Command, string) {
 			if notice != "" {
 				return nil, notice
 			}
-			parsed, err := url.Parse(change.Value)
-			if err != nil || strings.ContainsAny(change.Value, "\x00\r\n#") || parsed.User != nil || parsed.Fragment != "" || parsed.Opaque != "" || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https" {
+			if core.CheckWebURL(change.Value, false) != nil {
 				return nil, localize.T("Monitor test URL must use HTTP or HTTPS without credentials or fragment.")
 			}
 			patch.MonitorTestURL = setting.MonitorTestURL
@@ -863,7 +861,7 @@ func (m Model) handleDNSListenKey(key string) (Model, *ipc.Command, bool) {
 		return m, nil, false
 	}
 	if key == "enter" {
-		if len(modal.Input) == 0 || len(modal.Input) > 128 || strings.ContainsAny(modal.Input, "\x00\r\n") {
+		if len(modal.Input) == 0 || len(modal.Input) > 128 || core.HasControl(modal.Input) {
 			m.Notice = localize.T("DNS listener must be 1-128 bytes without line breaks.")
 			return m, nil, false
 		}
@@ -1163,7 +1161,7 @@ func validateDNSRouteForm(form dnsForm, field int) string {
 		if form.values[dnsRouteMatcher] != "suffix" {
 			max = 64
 		}
-		if value == "" || len(value) > max || strings.ContainsAny(value, "\x00\r\n") {
+		if value == "" || len(value) > max || core.HasControl(value) {
 			return fmt.Sprintf(localize.T("Matcher value must be 1-%d bytes."), max)
 		}
 		if form.values[dnsRouteMatcher] == "resource" && !validSubscriptionID(value) {
@@ -1185,7 +1183,7 @@ func parseDNSEndpoints(value string) ([]string, error) {
 	endpoints := make([]string, 0, len(parts))
 	for _, part := range parts {
 		endpoint := strings.TrimSpace(part)
-		if endpoint == "" || len(endpoint) > 256 || strings.ContainsAny(endpoint, "\x00\r\n") || strings.ContainsRune(endpoint, '@') {
+		if endpoint == "" || len(endpoint) > 256 || core.HasControl(endpoint) || strings.ContainsRune(endpoint, '@') {
 			return nil, fmt.Errorf("%s", localize.T("DNS endpoints must be 1-256 bytes and cannot contain credentials."))
 		}
 		endpoints = append(endpoints, endpoint)

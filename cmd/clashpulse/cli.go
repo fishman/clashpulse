@@ -77,8 +77,8 @@ func newCLICommand(stdout, stderr io.Writer, actions cliActions) *cli.Command {
 			return runRefreshAction(ctx, command.Writer, actions.refresh, "", "", command.Bool("show-response"))
 		},
 		Commands: []*cli.Command{
-			refreshKindCommand("subscription", actions.refresh),
-			refreshKindCommand("resource", actions.refresh),
+			refreshKindCommand(core.KindSubscription, actions.refresh),
+			refreshKindCommand(core.KindResource, actions.refresh),
 		},
 	}
 	download := &cli.Command{
@@ -221,7 +221,7 @@ func refreshKindCommand(kind string, refresh func(context.Context, string, strin
 
 func downloadSubscriptionCommand(download func(context.Context, string, bool) error) *cli.Command {
 	return &cli.Command{
-		Name:      "subscription",
+		Name:      core.KindSubscription,
 		Usage:     localize.T("download all enabled subscription profiles, or one profile by ID"),
 		ArgsUsage: "[id]",
 		Arguments: []cli.Argument{&cli.StringArgs{Name: "id", Min: 0, Max: 1}},

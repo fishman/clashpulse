@@ -101,7 +101,7 @@ func (s *runtimeService) appendDiagnostic(event diagnosticEvent) {
 	if event.Message == "" {
 		return
 	}
-	if len(event.Message) > 160 || strings.ContainsAny(event.Message, "\x00\r\n") || strings.Contains(event.Message, "://") {
+	if len(event.Message) > 160 || core.HasControl(event.Message) || strings.Contains(event.Message, "://") {
 		event.Message = "operation failed"
 	}
 	entry := core.DiagnosticSnapshot{
@@ -151,7 +151,7 @@ func (s *runtimeService) reconcileSubscriptionFailures(entries []subscriptions.E
 			s.resolveIssue("refresh_subscription", entry.ID)
 			continue
 		}
-		issue := core.ErrorSnapshot{Kind: "refresh_subscription", Key: "subscription", SourceID: entry.ID, Message: publicFailureLabel("subscription", entry.LastFailure)}
+		issue := core.ErrorSnapshot{Kind: "refresh_subscription", Key: core.KindSubscription, SourceID: entry.ID, Message: publicFailureLabel(core.KindSubscription, entry.LastFailure)}
 		if s.upsertIssue(issue) {
 			var err error = subscriptions.ErrFetch
 			if status, ok := download.ParseStatus(entry.LastFailure); ok {
@@ -169,5 +169,5 @@ func (s *runtimeService) reconcileSubscriptionFailures(entries []subscriptions.E
 }
 
 func (s *runtimeService) completeScheduledResourceRefresh() {
-	s.resolveIssue("resource", "")
+	s.resolveIssue(core.KindResource, "")
 }

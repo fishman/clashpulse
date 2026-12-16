@@ -2,6 +2,7 @@ package filters
 
 import (
 	"fmt"
+	"github.com/fishman/clashpulse/core"
 	"os"
 	"path/filepath"
 	"sort"
@@ -157,5 +158,5 @@ func ManagedFilename(resource config.Resource) string {
 }
 
 func validTarget(target string) bool {
-	return target != "" && strings.TrimSpace(target) == target && !strings.ContainsAny(target, ",\r\n\t\x00")
+	return target != "" && strings.TrimSpace(target) == target && !core.UnsafeTarget(target)
 }

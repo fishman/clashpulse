@@ -196,7 +196,7 @@ func validBinaryIntent(value string) bool {
 	if value == "system" || value == "bundled" {
 		return true
 	}
-	return value != "" && len(value) <= 4096 && filepath.IsAbs(value) && !strings.ContainsAny(value, "\x00\r\n")
+	return value != "" && len(value) <= 4096 && filepath.IsAbs(value) && !core.HasControl(value)
 }
 
 func validTunStack(value string) bool {
@@ -251,9 +251,9 @@ func (c Command) validate() error {
 	}
 	validID := func(id string) bool { return stableIDPattern.MatchString(id) }
 	hasOtherTarget := func(want string) bool {
-		return (want != "subscription" && c.SubscriptionID != "") ||
-			(want != "resource" && c.ResourceID != "") ||
-			(want != "filter" && c.FilterID != "")
+		return (want != core.KindSubscription && c.SubscriptionID != "") ||
+			(want != core.KindResource && c.ResourceID != "") ||
+			(want != core.KindFilter && c.FilterID != "")
 	}
 	switch c.Kind {
 	case CommandStart, CommandStop, CommandRestart, CommandReloadConfiguration, CommandTestNotification, CommandAuthorizeTun, CommandStreamProbe, CommandShow:
@@ -268,7 +268,7 @@ func (c Command) validate() error {
 		if p.Empty() {
 			return errors.New("empty configuration patch")
 		}
-		if p.MonitorTestURL != nil && (len(*p.MonitorTestURL) > 2048 || strings.ContainsAny(*p.MonitorTestURL, "\x00\r\n")) {
+		if p.MonitorTestURL != nil && (len(*p.MonitorTestURL) > 2048 || core.HasControl(*p.MonitorTestURL)) {
 			return errors.New("invalid monitor test URL")
 		}
 		if p.MonitorSwitchPolicy != nil && !monitor.ValidPolicyName(*p.MonitorSwitchPolicy) {
@@ -289,7 +289,7 @@ func (c Command) validate() error {
 		if p.MixedPort != nil && (*p.MixedPort < core.MixedPortMin || *p.MixedPort > core.MixedPortMax) {
 			return errors.New("mixed port out of range")
 		}
-		if p.DNSListen != nil && (len(*p.DNSListen) > 128 || strings.ContainsAny(*p.DNSListen, "\x00\r\n")) {
+		if p.DNSListen != nil && (len(*p.DNSListen) > 128 || core.HasControl(*p.DNSListen)) {
 			return errors.New("invalid DNS listener")
 		}
 		if p.MonitorConcurrency != nil && (*p.MonitorConcurrency < 1 || *p.MonitorConcurrency > 64) || p.MonitorConsecutiveBadSamples != nil && (*p.MonitorConsecutiveBadSamples < 1 || *p.MonitorConsecutiveBadSamples > core.MonitorWindowMax) {
@@ -327,14 +327,14 @@ func (c Command) validate() error {
 			return errors.New("invalid auto fastest command")
 		}
 	case CommandPutSubscription:
-		if !validID(c.SubscriptionID) || c.Subscription == nil || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget("subscription") {
+		if !validID(c.SubscriptionID) || c.Subscription == nil || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget(core.KindSubscription) {
 			return errors.New("invalid subscription edit command")
 		}
 		p := c.Subscription
 		if p.Name == nil && p.URL == nil && p.UserAgent == nil && p.Enabled == nil && p.RefreshIntervalSeconds == nil && p.TimeoutSeconds == nil && p.Route == nil && p.AllowHTTP == nil && p.AllowInvalidTLS == nil {
 			return errors.New("empty subscription edit")
 		}
-		if p.Name != nil && (len(*p.Name) > 128 || strings.ContainsAny(*p.Name, "\x00\r\n")) || p.URL != nil && (len(*p.URL) > 4096 || strings.ContainsAny(*p.URL, "\x00\r\n")) {
+		if p.Name != nil && (len(*p.Name) > 128 || core.HasControl(*p.Name)) || p.URL != nil && (len(*p.URL) > 4096 || core.HasControl(*p.URL)) {
 			return errors.New("invalid subscription edit field")
 		}
 		if p.UserAgent != nil {
@@ -354,29 +354,29 @@ func (c Command) validate() error {
 			return errors.New("invalid subscription route")
 		}
 	case CommandRefreshSubscription, CommandActivateSubscription, CommandDeleteSubscription:
-		if !validID(c.SubscriptionID) || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget("subscription") {
+		if !validID(c.SubscriptionID) || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget(core.KindSubscription) {
 			return errors.New("invalid subscription command")
 		}
 	case CommandPutResource:
-		if !validID(c.ResourceID) || c.Resource == nil || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget("resource") {
+		if !validID(c.ResourceID) || c.Resource == nil || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget(core.KindResource) {
 			return errors.New("invalid resource edit command")
 		}
 		p := c.Resource
 		if p.Kind == nil && p.Format == nil && p.RuleType == nil && p.URL == nil && p.Enabled == nil && p.IntervalSeconds == nil && p.SHA256 == nil {
 			return errors.New("empty resource edit")
 		}
-		if p.URL != nil && (len(*p.URL) > 4096 || strings.ContainsAny(*p.URL, "\x00\r\n")) || p.IntervalSeconds != nil && (*p.IntervalSeconds < 60 || *p.IntervalSeconds > 86400*30) {
+		if p.URL != nil && (len(*p.URL) > 4096 || core.HasControl(*p.URL)) || p.IntervalSeconds != nil && (*p.IntervalSeconds < 60 || *p.IntervalSeconds > 86400*30) {
 			return errors.New("invalid resource edit field")
 		}
 	case CommandPutFilter:
-		if !validID(c.FilterID) || c.Filter == nil || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget("filter") {
+		if !validID(c.FilterID) || c.Filter == nil || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget(core.KindFilter) {
 			return errors.New("invalid filter edit command")
 		}
 		p := c.Filter
 		if p.ResourceID == nil && p.Format == nil && p.Target == nil && p.Enabled == nil {
 			return errors.New("empty filter edit")
 		}
-		if p.ResourceID != nil && !validID(*p.ResourceID) || p.Target != nil && (len(*p.Target) > 128 || strings.ContainsAny(*p.Target, "\x00\r\n")) {
+		if p.ResourceID != nil && !validID(*p.ResourceID) || p.Target != nil && (len(*p.Target) > 128 || core.HasControl(*p.Target)) {
 			return errors.New("invalid filter edit field")
 		}
 	case CommandSetDNSRouting:
@@ -391,17 +391,17 @@ func (c Command) validate() error {
 				return errors.New("invalid DNS resolver set")
 			}
 			for _, endpoint := range set.Endpoints {
-				if len(endpoint) == 0 || len(endpoint) > 256 || strings.ContainsAny(endpoint, "\x00\r\n") {
+				if len(endpoint) == 0 || len(endpoint) > 256 || core.HasControl(endpoint) {
 					return errors.New("invalid DNS resolver endpoint")
 				}
 			}
 		}
 	case CommandRefreshResource:
-		if !validID(c.ResourceID) || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget("resource") {
+		if !validID(c.ResourceID) || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget(core.KindResource) {
 			return errors.New("invalid resource command")
 		}
 	case CommandRefreshFilter:
-		if !validID(c.FilterID) || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget("filter") {
+		if !validID(c.FilterID) || c.GroupID != "" || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget(core.KindFilter) {
 			return errors.New("invalid filter command")
 		}
 	case CommandSetService:
@@ -563,7 +563,7 @@ func validateSnapshot(snapshot core.Snapshot) error {
 	for _, item := range snapshot.Diagnostics {
 		if item.At < 0 || (item.Severity != "error" && item.Severity != "warning" && item.Severity != "info") || !stableIDPattern.MatchString(item.Kind) ||
 			(item.SourceID != "" && !stableIDPattern.MatchString(item.SourceID)) || len(item.Message) == 0 || len(item.Message) > 160 ||
-			strings.ContainsAny(item.Message, "\x00\r\n") || strings.Contains(item.Message, "://") {
+			core.HasControl(item.Message) || strings.Contains(item.Message, "://") {
 			return errors.New("ipc: invalid diagnostic snapshot")
 		}
 		if !addText(item.Severity, item.Kind, item.SourceID, item.Message) {
@@ -605,9 +605,9 @@ func validateTunSnapshot(tun core.TunSnapshot) error {
 		return errors.New("ipc: invalid TUN snapshot")
 	}
 	if tun.Stack != "" && !validTunStack(tun.Stack) || tun.DNSMode != "" && !validTunDNSMode(tun.DNSMode) ||
-		tun.PrivilegedPath != "" && (len(tun.PrivilegedPath) > 4096 || !filepath.IsAbs(tun.PrivilegedPath) || strings.ContainsAny(tun.PrivilegedPath, "\x00\r\n")) ||
+		tun.PrivilegedPath != "" && (len(tun.PrivilegedPath) > 4096 || !filepath.IsAbs(tun.PrivilegedPath) || core.HasControl(tun.PrivilegedPath)) ||
 		len(tun.Device) > 15 || strings.ContainsAny(tun.Device, "\x00\r\n/ ") ||
-		len(tun.LastFailure) > 160 || strings.ContainsAny(tun.LastFailure, "\x00\r\n") || strings.Contains(tun.LastFailure, "://") {
+		len(tun.LastFailure) > 160 || core.HasControl(tun.LastFailure) || strings.Contains(tun.LastFailure, "://") {
 		return errors.New("ipc: invalid TUN snapshot")
 	}
 	return nil

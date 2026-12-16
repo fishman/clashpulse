@@ -2,7 +2,6 @@ package monitor
 
 import (
 	"fmt"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -77,8 +76,7 @@ func DefaultPolicy() Policy {
 }
 
 func (p Policy) Validate() error {
-	parsed, err := url.Parse(p.TestURL)
-	if err != nil || strings.ContainsAny(p.TestURL, "\x00\r\n#") || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" || parsed.Opaque != "" {
+	if core.CheckWebURL(p.TestURL, false) != nil {
 		return fmt.Errorf("monitor policy: test URL must use HTTP or HTTPS without credentials or fragment")
 	}
 	if !ValidPolicyName(p.SwitchPolicy) {
@@ -130,8 +128,7 @@ func ValidPolicyName(name string) bool { return slices.Contains(SwitchPolicies, 
 // ValidStreamURL accepts an HTTPS URL without credentials or fragment; a
 // stream probe through plain HTTP could be rewritten mid-body.
 func ValidStreamURL(raw string) error {
-	parsed, err := url.Parse(raw)
-	if err != nil || len(raw) > 2048 || strings.ContainsAny(raw, "\x00\r\n#") || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Opaque != "" {
+	if len(raw) > 2048 || core.CheckWebURL(raw, true) != nil {
 		return fmt.Errorf("stream URL must use HTTPS without credentials or fragment")
 	}
 	return nil

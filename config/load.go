@@ -184,7 +184,7 @@ func validateSnapshot(s Snapshot) error {
 		if item.URL == "" {
 			return fmt.Errorf("subscriptions.toml: subscription.url: required")
 		}
-		if err := uniqueID(subscriptionIDs, "subscription", item.ID); err != nil {
+		if err := uniqueID(subscriptionIDs, core.KindSubscription, item.ID); err != nil {
 			return fmt.Errorf("subscriptions.toml: subscription.id: %w", err)
 		}
 		if err := validateSubscriptionURL(item.URL, item.AllowHTTP); err != nil {
@@ -204,7 +204,7 @@ func validateSnapshot(s Snapshot) error {
 		if item.URL == "" {
 			return fmt.Errorf("resources.toml: resource.url: required")
 		}
-		if err := uniqueID(resourceIDs, "resource", item.ID); err != nil {
+		if err := uniqueID(resourceIDs, core.KindResource, item.ID); err != nil {
 			return fmt.Errorf("resources.toml: resource.id: %w", err)
 		}
 		if _, ok := resourceKinds[item.Kind]; !ok {
@@ -308,10 +308,10 @@ func validateSnapshot(s Snapshot) error {
 		if filter.Resource == "" {
 			return fmt.Errorf("filters.toml: filter.resource: required")
 		}
-		if filter.Target == "" || strings.TrimSpace(filter.Target) != filter.Target || strings.ContainsAny(filter.Target, ",\r\n\t\x00") {
+		if filter.Target == "" || strings.TrimSpace(filter.Target) != filter.Target || core.UnsafeTarget(filter.Target) {
 			return fmt.Errorf("filters.toml: filter.target: required; commas and control characters are not allowed")
 		}
-		if err := uniqueID(filterIDs, "filter", filter.ID); err != nil {
+		if err := uniqueID(filterIDs, core.KindFilter, filter.ID); err != nil {
 			return fmt.Errorf("filters.toml: filter.id: %w", err)
 		}
 		resource, ok := resourcesByID[filter.Resource]
@@ -601,11 +601,7 @@ func validateMihomoBinary(binary string) error {
 }
 
 func validateMonitorTestURL(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return err
-	}
-	if strings.ContainsAny(raw, "\x00\r\n#") || u.User != nil || u.Fragment != "" || u.Opaque != "" || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+	if core.CheckWebURL(raw, false) != nil {
 		return fmt.Errorf("must use an HTTP or HTTPS URL without credentials or fragment")
 	}
 	return nil

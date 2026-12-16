@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/fishman/clashpulse/core"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -48,7 +49,7 @@ func RefreshAtWithOptions(ctx context.Context, configDir, stateDir, kind, id str
 	if ctx == nil {
 		return fmt.Errorf("clashpulse: context is required")
 	}
-	if kind != "" && kind != "subscription" && kind != "resource" || kind == "" && id != "" {
+	if kind != "" && kind != core.KindSubscription && kind != core.KindResource || kind == "" && id != "" {
 		return fmt.Errorf("clashpulse: refresh requires subscription or resource")
 	}
 	if id != "" && !validDiagnosticID(id) {
@@ -61,11 +62,11 @@ func RefreshAtWithOptions(ctx context.Context, configDir, stateDir, kind, id str
 	defer release()
 	if id != "" {
 		switch kind {
-		case "subscription":
+		case core.KindSubscription:
 			if !hasSubscription(initial, id) {
 				return fmt.Errorf("clashpulse: subscription %s is not configured", id)
 			}
-		case "resource":
+		case core.KindResource:
 			if !configuredResource(initial, id) {
 				return fmt.Errorf("clashpulse: resource %s is not enabled", id)
 			}
@@ -77,12 +78,12 @@ func RefreshAtWithOptions(ctx context.Context, configDir, stateDir, kind, id str
 	switch kind {
 	case "":
 		return errors.Join(s.refreshSubscriptions(ctx), s.refreshResources(ctx, initial, nil))
-	case "subscription":
+	case core.KindSubscription:
 		if id == "" {
 			return s.refreshSubscriptions(ctx)
 		}
 		return s.refreshSubscription(ctx, id)
-	case "resource":
+	case core.KindResource:
 		if id == "" {
 			return s.refreshResources(ctx, initial, nil)
 		}
@@ -158,14 +159,14 @@ func openOfflineRuntime(ctx context.Context, configDir, stateDir string, options
 
 func (s *runtimeService) downloadSubscription(ctx context.Context, id string) error {
 	if _, err := s.subs.Download(ctx, id); err != nil {
-		return directOperationFailure("download", "subscription", id, err)
+		return directOperationFailure("download", core.KindSubscription, id, err)
 	}
 	return nil
 }
 
 func (s *runtimeService) refreshSubscription(ctx context.Context, id string) error {
 	if _, err := s.subs.Refresh(ctx, id); err != nil {
-		return directRefreshFailure("subscription", id, err)
+		return directRefreshFailure(core.KindSubscription, id, err)
 	}
 	return nil
 }
@@ -177,7 +178,7 @@ func (s *runtimeService) refreshSubscriptions(ctx context.Context) error {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			failures = append(failures, directRefreshFailure("subscription", subscription.ID, err))
+			failures = append(failures, directRefreshFailure(core.KindSubscription, subscription.ID, err))
 			break
 		}
 		if err := s.refreshSubscription(ctx, subscription.ID); err != nil {
@@ -204,14 +205,14 @@ func (s *runtimeService) refreshResources(ctx context.Context, snapshot config.S
 	}
 	if err := ctx.Err(); err != nil {
 		_ = prepared.plan.Abort()
-		return directRefreshFailure("resource", ids[0], err)
+		return directRefreshFailure(core.KindResource, ids[0], err)
 	}
 	if _, err := prepared.plan.Commit(); err != nil {
 		_ = prepared.plan.Abort()
-		return directRefreshFailure("resource", ids[0], err)
+		return directRefreshFailure(core.KindResource, ids[0], err)
 	}
 	if err := prepared.plan.Finalize(); err != nil {
-		return directRefreshFailure("resource", ids[0], err)
+		return directRefreshFailure(core.KindResource, ids[0], err)
 	}
 	return nil
 }
@@ -248,7 +249,7 @@ func (s *runtimeService) resourceRefreshFailure(snapshot config.Snapshot, ids []
 			return errors.Join(failures...)
 		}
 	}
-	return directRefreshFailure("resource", ids[0], cause)
+	return directRefreshFailure(core.KindResource, ids[0], cause)
 }
 
 func resourceResponseFor(err error, id string) (download.StatusError, bool) {

@@ -491,7 +491,7 @@ func dnsRouteDetail(route core.DNSRouteSnapshot) string {
 
 func validDNSListen(listen string) bool {
 	host, port, err := net.SplitHostPort(listen)
-	if err != nil || strings.ContainsAny(listen, "\x00\r\n") {
+	if err != nil || core.HasControl(listen) {
 		return false
 	}
 	ip := net.ParseIP(host)
@@ -499,7 +499,7 @@ func validDNSListen(listen string) bool {
 }
 
 func validateDNSEndpoint(endpoint string, dnscrypt bool) error {
-	if endpoint == "" || len(endpoint) > 256 || strings.TrimSpace(endpoint) != endpoint || strings.ContainsAny(endpoint, "\x00\r\n") {
+	if endpoint == "" || len(endpoint) > 256 || strings.TrimSpace(endpoint) != endpoint || core.HasControl(endpoint) {
 		return errors.New(localize.T("resolver endpoint is invalid"))
 	}
 	host, scheme := "", "udp"

@@ -390,7 +390,7 @@ func (s *runtimeService) stateSnapshot() core.Snapshot {
 		sub := core.SubscriptionSnapshot{
 			ID: entry.ID, Name: entry.Name, SourceHost: entry.SourceHost,
 			Enabled: entry.Enabled, Active: entry.Active && s.localProfile == nil, PendingActivation: entry.PendingActivation, LastCheck: unixSeconds(entry.CheckedAt),
-			LastSuccess: unixSeconds(entry.LastSuccess), NextDue: unixSeconds(entry.NextDue), LastFailure: publicFailureLabel("subscription", entry.LastFailure),
+			LastSuccess: unixSeconds(entry.LastSuccess), NextDue: unixSeconds(entry.NextDue), LastFailure: publicFailureLabel(core.KindSubscription, entry.LastFailure),
 		}
 		sub.Route = entry.Route
 		sub.RefreshIntervalSeconds = uint32(entry.RefreshInterval / time.Second)
@@ -413,7 +413,7 @@ func (s *runtimeService) stateSnapshot() core.Snapshot {
 		if statusErr == nil {
 			for _, resource := range statuses {
 				view := core.ResourceSnapshot{ID: resource.ID, Kind: string(resource.Kind), Format: string(resource.Format), RuleType: string(resource.RuleType), SourceHost: resource.SourceHost,
-					Enabled: resource.Enabled, Validated: resource.Validated, Destination: filepath.Base(resource.Destination), LastResult: publicFailureLabel("resource", resource.LastFailure),
+					Enabled: resource.Enabled, Validated: resource.Validated, Destination: filepath.Base(resource.Destination), LastResult: publicFailureLabel(core.KindResource, resource.LastFailure),
 					LastCheck: unixSeconds(resource.LastCheck), LastSuccess: unixSeconds(resource.LastSuccess)}
 				if !resource.LastCheck.IsZero() {
 					view.NextDue = unixSeconds(resource.LastCheck.Add(resourceInterval(settings, resource.ID)))
@@ -557,7 +557,7 @@ func (s *runtimeService) reportErrorScoped(kind, sourceID string, err error) {
 		failure.Message = "subscription cleanup incomplete; new settings remain active"
 	}
 	if kind == "refresh_subscription" && sourceID != "" {
-		failure.Key = "subscription"
+		failure.Key = core.KindSubscription
 		failure.Message = "subscription update failed"
 		if status, ok := download.StatusErrorFrom(err); ok {
 			failure.Message = "subscription " + status.Error()

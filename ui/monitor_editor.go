@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,8 +78,7 @@ func monitorPolicyPatch(input monitorPolicyInput) (*ipc.ConfigPatch, error) {
 	}
 
 	rawURL := strings.TrimSpace(input.TestURL)
-	parsed, err := url.Parse(rawURL)
-	if err != nil || strings.ContainsAny(input.TestURL, "\x00\r\n#") || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" || parsed.Opaque != "" {
+	if core.CheckWebURL(rawURL, false) != nil {
 		return nil, errors.New(localize.T("test URL must use HTTP or HTTPS without credentials or fragment"))
 	}
 	parse := func(label, text string, min, max uint64) (*uint32, error) {
@@ -92,6 +90,7 @@ func monitorPolicyPatch(input monitorPolicyInput) (*ipc.ConfigPatch, error) {
 		return &result, nil
 	}
 	patch := &ipc.ConfigPatch{MonitorTestURL: &rawURL, MonitorSwitchPolicy: &switchPolicy}
+	var err error
 	if patch.MonitorIntervalSeconds, err = parse("interval seconds", input.IntervalSeconds, 1, 86400); err != nil {
 		return nil, err
 	}
