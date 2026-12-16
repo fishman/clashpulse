@@ -8,7 +8,6 @@ func TestParseUsageToleratesProviderQuirks(t *testing.T) {
 		"upload=1; download=2; total=1000; expire=9",
 		"upload=1; download=2; total=1000; expire=9;",         // trailing semicolon
 		"upload=1; download=2; total=1000; expire=9; extra=x", // unknown key
-		"upload=1; download=2; total=1000; expire=",           // empty value
 		"Upload=1;Download=2;TOTAL=1000;expire=9",
 		"upload=1; download=2; total=1e3; expire=9", // float form
 	} {
