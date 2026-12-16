@@ -164,6 +164,7 @@ func (s *runtimeService) execute(ctx context.Context, cmd ipc.Command) error {
 			return err
 		}
 		s.manualOverride[cmd.GroupID], s.automation[cmd.GroupID] = true, false
+		s.storeGroup(group, func(st *groupState) { st.Automation, st.Selected = false, proxy })
 		return s.refreshGroups(ctx)
 	case ipc.CommandSetAutomation:
 		group, ok := s.groups[cmd.GroupID]
@@ -221,6 +222,7 @@ func (s *runtimeService) setGroupAutomation(groupID string, enabled bool) error 
 		return err
 	}
 	s.automation[groupID] = enabled
+	s.storeAutomation(s.groups[groupID], enabled)
 	if enabled {
 		s.manualOverride[groupID] = false
 	}
@@ -484,6 +486,11 @@ func (s *runtimeService) applyChange(ctx context.Context, _ config.Change) (resu
 			next[id] = true
 			if !s.automation[id] {
 				s.manualOverride[id] = false
+			}
+		}
+		for id, group := range s.groups {
+			if next[id] != s.automation[id] {
+				s.storeAutomation(group, next[id])
 			}
 		}
 		s.automation = next

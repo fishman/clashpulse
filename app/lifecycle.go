@@ -643,6 +643,8 @@ func (s *runtimeService) applyCandidateAt(ctx context.Context, candidate []byte,
 			restore()
 			return core.WrapActivation(core.ActivationControllerReadiness, err)
 		}
+	} else {
+		s.restoreStored(ctx)
 	}
 	s.generated, s.cap, s.resourceHome = bytes.Clone(candidate), capability, home
 	abandon := func() {
