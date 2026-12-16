@@ -10,36 +10,36 @@ func parseUsage(header string) *Usage {
 		return nil
 	}
 	usage := &Usage{}
-	seen := make(map[string]bool, 4)
+	known := 0
+	// Providers add keys, trailing semicolons, and empty values; one odd field
+	// must not discard the volume the others report.
 	for _, field := range strings.Split(header, ";") {
 		key, value, ok := strings.Cut(strings.TrimSpace(field), "=")
 		if !ok {
-			return nil
+			continue
 		}
-		key, value = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(value)
-		if seen[key] {
-			return nil
+		number, ok := parseWhole(strings.TrimSpace(value))
+		if !ok {
+			continue
 		}
-		seen[key] = true
-		number, err := strconv.ParseInt(value, 10, 64)
-		if err != nil || number < 0 {
-			return nil
+		target := map[string]*int64{"upload": &usage.Upload, "download": &usage.Download, "total": &usage.Total, "expire": &usage.ExpiresAt}[strings.ToLower(strings.TrimSpace(key))]
+		if target == nil {
+			continue
 		}
-		switch key {
-		case "upload":
-			usage.Upload = number
-		case "download":
-			usage.Download = number
-		case "total":
-			usage.Total = number
-		case "expire":
-			usage.ExpiresAt = number
-		default:
-			return nil
-		}
+		*target = number
+		known++
 	}
-	if len(seen) == 0 {
+	if known == 0 {
 		return nil
 	}
 	return usage
+}
+
+// parseWhole reads a non-negative byte count, also from a float such as 1e12.
+func parseWhole(value string) (int64, bool) {
+	if number, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return number, number >= 0
+	}
+	number, err := strconv.ParseFloat(value, 64)
+	return int64(number), err == nil && number >= 0 && number < 1<<62
 }
