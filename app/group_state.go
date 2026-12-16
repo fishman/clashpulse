@@ -127,6 +127,10 @@ func (s *runtimeService) routeGroup(ctx context.Context, group mihomo.Group) err
 			}
 		}
 	}
+	if len(picks) == 0 && core.IsURLTestType(group.Type) {
+		// Silent failure is what hid this once: say why nothing moved.
+		s.logRestore("auto group is not listed by any select group; Mihomo cannot be routed through it")
+	}
 	return s.restoreSelections(ctx, picks)
 }
 

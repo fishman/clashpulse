@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -130,4 +131,25 @@ func TestChoosingANestedSelectGroupRoutesTheParentThroughIt(t *testing.T) {
 	if now("outer") != "auto" || now("main") != "auto" {
 		t.Fatalf("outer=%q main=%q, want both through auto", now("outer"), now("main"))
 	}
+}
+
+func TestAutoGroupNobodyListsIsReportedNotSilent(t *testing.T) {
+	service, now := routeRuntime(t)
+	// Drop "auto" from every select group's members, as a stale render would.
+	for id, group := range service.groups {
+		group.Proxies = slices.DeleteFunc(slices.Clone(group.Proxies), func(name string) bool { return name == "auto" })
+		service.groups[id] = group
+	}
+	if err := service.execute(context.Background(), ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: opaqueID("auto")}); err != nil {
+		t.Fatal(err)
+	}
+	if now() == "auto" {
+		t.Fatal("routed through a group nobody lists")
+	}
+	for _, entry := range service.snapshot.Diagnostics {
+		if strings.Contains(entry.Message, "not listed by any select group") {
+			return
+		}
+	}
+	t.Fatalf("no diagnostic for the unroutable auto group: %+v", service.snapshot.Diagnostics)
 }
