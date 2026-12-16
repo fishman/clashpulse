@@ -5,6 +5,29 @@ import (
 	"strings"
 )
 
+// Keys of the Subscription-Userinfo header.
+const (
+	userinfoUpload   = "upload"
+	userinfoDownload = "download"
+	userinfoTotal    = "total"
+	userinfoExpire   = "expire"
+)
+
+// field is the Usage value a header key sets; nil for keys this reads past.
+func (u *Usage) field(key string) *int64 {
+	switch key {
+	case userinfoUpload:
+		return &u.Upload
+	case userinfoDownload:
+		return &u.Download
+	case userinfoTotal:
+		return &u.Total
+	case userinfoExpire:
+		return &u.ExpiresAt
+	}
+	return nil
+}
+
 func parseUsage(header string) *Usage {
 	if header == "" || len(header) > 1024 {
 		return nil
@@ -22,12 +45,10 @@ func parseUsage(header string) *Usage {
 		if !ok {
 			continue
 		}
-		target := map[string]*int64{"upload": &usage.Upload, "download": &usage.Download, "total": &usage.Total, "expire": &usage.ExpiresAt}[strings.ToLower(strings.TrimSpace(key))]
-		if target == nil {
-			continue
+		if field := usage.field(strings.ToLower(strings.TrimSpace(key))); field != nil {
+			*field = number
+			known++
 		}
-		*target = number
-		known++
 	}
 	if known == 0 {
 		return nil
