@@ -1,6 +1,9 @@
 package monitor
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // pullable reports whether a stream round may pull proxy: a pool member whose
 // latest latency probe succeeded.
@@ -51,7 +54,19 @@ func (r *groupRuntime) latencyRound(policy Policy, streams map[string][]StreamSa
 		return Decision{}, false
 	}
 	policy.SwitchPolicy = SwitchLowestLatency
-	return r.noteSwitch(Decide(policy, r.state, historySamples(r), now)), true
+	decision := Decide(policy, r.state, historySamples(r), now)
+	// A dead selected node is not worth a full window of evidence.
+	if !decision.Switch && r.selectedDown(policy) {
+		policy.MinCandidateSamples = policy.MaxFailures
+		decision = Decide(policy, r.state, historySamples(r), now)
+	}
+	return r.noteSwitch(decision), true
+}
+
+// selectedDown reports MaxFailures or more probes, every one failed.
+func (r *groupRuntime) selectedDown(policy Policy) bool {
+	window := recent(r.history[r.state.Selected], policy.WindowSize)
+	return len(window) >= policy.MaxFailures && !slices.ContainsFunc(window, func(s Sample) bool { return !sampleFailed(s) })
 }
 
 // streamRound decides a stream round once downloads decide. The first

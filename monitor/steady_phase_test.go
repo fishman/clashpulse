@@ -124,3 +124,35 @@ func TestSteadyWaitsForPullsOnTheNewNode(t *testing.T) {
 		t.Fatalf("decisions did not resume: %+v ok=%t", d, ok)
 	}
 }
+
+// A selected node whose probes and downloads all fail is replaced on latency.
+func TestSteadyReplacesAFailingFirstNodeOnLatency(t *testing.T) {
+	policy := steadyPolicy()
+	r := phaseRuntime(policy, 400, 100, 500)
+	r.history["alpha"] = timeoutSamples(policy, "alpha", 3)
+	for i := range r.history["alpha"] {
+		r.history["alpha"][i].Group = "auto"
+	}
+	streams := map[string][]StreamSample{"alpha": pulls("alpha", StreamReset, StreamReset)}
+	d, ok := r.latencyRound(policy, streams, phaseMembers, phaseNow)
+	if !ok || !d.Switch || d.New != "beta" {
+		t.Fatalf("failing first node kept: %+v ok=%t", d, ok)
+	}
+}
+
+// Two failed probes are enough to leave a dead node for one with two good ones.
+func TestSteadyLeavesADeadNodeBeforeAFullWindow(t *testing.T) {
+	policy := steadyPolicy()
+	r := &groupRuntime{state: testGroup(), history: map[string][]Sample{
+		"alpha": timeoutSamples(policy, "alpha", 2),
+		"beta":  {testSample(policy, "auto", "beta", 90*time.Millisecond, 100), testSample(policy, "auto", "beta", 95*time.Millisecond, 101)},
+	}}
+	if d, ok := r.latencyRound(policy, map[string][]StreamSample{}, phaseMembers, phaseNow); !ok || !d.Switch || d.New != "beta" {
+		t.Fatalf("dead node kept: %+v ok=%t", d, ok)
+	}
+	// A node with one failure among successes is not dead.
+	r.history["alpha"] = []Sample{r.history["alpha"][0], testSample(policy, "auto", "alpha", 80*time.Millisecond, 102)}
+	if d, _ := r.latencyRound(policy, map[string][]StreamSample{}, phaseMembers, phaseNow); d.Switch {
+		t.Fatalf("switched away from a live node on thin evidence: %+v", d)
+	}
+}
