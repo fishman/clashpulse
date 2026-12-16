@@ -305,7 +305,10 @@ func recent(samples []Sample, limit int) []Sample { return newest(samples, limit
 // newest returns a copy of the last limit items by finish time (0 = all).
 func newest[T any](items []T, limit int, finished func(T) time.Time) []T {
 	ordered := append([]T(nil), items...)
-	sort.SliceStable(ordered, func(i, j int) bool { return finished(ordered[i]).Before(finished(ordered[j])) })
+	// Windows are usually already in order; skip the sort then.
+	if !slices.IsSortedFunc(ordered, func(a, b T) int { return finished(a).Compare(finished(b)) }) {
+		sort.SliceStable(ordered, func(i, j int) bool { return finished(ordered[i]).Before(finished(ordered[j])) })
+	}
 	if limit > 0 && len(ordered) > limit {
 		ordered = ordered[len(ordered)-limit:]
 	}
