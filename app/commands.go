@@ -166,7 +166,7 @@ func (s *runtimeService) execute(ctx context.Context, cmd ipc.Command) error {
 			return err
 		}
 		s.manualOverride[cmd.GroupID], s.automation[cmd.GroupID] = true, false
-		s.storeGroup(group, func(st *groupState) { st.Automation, st.Selected = false, proxy })
+		s.storeGroup(group, func(st *groupState) { st.Automation, st.Selected, st.Node = false, proxy, proxy })
 		return s.refreshGroups(ctx)
 	case ipc.CommandSetAutomation:
 		group, ok := s.groups[cmd.GroupID]

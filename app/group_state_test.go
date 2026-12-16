@@ -44,7 +44,7 @@ func TestSelectStoresAutomationOffAndProxyPrivately(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(h.stateDir, "groups.json"))
-	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":false,"selected":"node-b"}}}` || err != nil || info.Mode().Perm() != 0o600 {
+	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":false,"selected":"node-b","node":"node-b"}}}` || err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("groups.json = %q, %v, %v", got, err, info)
 	}
 }
@@ -59,13 +59,13 @@ func TestAutomationChangesAreStoredPerGroupAndClearThePick(t *testing.T) {
 	if err := h.service.setGroupAutomation(group.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":true}}}` {
+	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":true,"node":"node-b"}}}` {
 		t.Fatalf("after automation on: %q", got)
 	}
 	if err := h.service.setGroupAutomation(group.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":false}}}` {
+	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":false,"node":"node-b"}}}` {
 		t.Fatalf("after automation off: %q", got)
 	}
 }

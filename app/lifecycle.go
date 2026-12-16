@@ -1043,6 +1043,12 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 			mihomoMillis[proxy.Name] = proxy.DelayMillis
 		}
 	}
+	autoNames := make(map[string]bool)
+	for _, group := range groups {
+		if urlTestType(group.Type) {
+			autoNames[group.Name] = true
+		}
+	}
 	var streamMembers []string
 	for groupIndex, group := range groups {
 		// Slot 1 is pinned by stream rounds; every slot lists the same members.
@@ -1071,7 +1077,9 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 		automatic := automationEnabled(group.Type, settings.Enabled, s.automation[id]) && !serviceGroup
 		view := core.GroupSnapshot{ID: id, Label: proxyDisplayLabel(group.Name, "Group", groupIndex+1), Type: group.Type, Selected: opaqueID(group.Selected), AutomationEnabled: automatic, ManualOverride: s.manualOverride[id], IntervalSeconds: s.groupIntervals[group.Name]}
 		labels := make(map[string]int, len(group.Proxies))
-		for proxyIndex, name := range group.Proxies {
+		// Auto groups are routes, not nodes: never listed, probed, or picked.
+		realMembers := slices.DeleteFunc(slices.Clone(group.Proxies), func(name string) bool { return autoNames[name] })
+		for proxyIndex, name := range realMembers {
 			proxyID := opaqueID(name)
 			s.proxies[proxyID] = name
 			view.Proxies = append(view.Proxies, proxyID)
@@ -1091,8 +1099,9 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 			continue
 		}
 		// A selection of a hidden probe group cannot be monitored.
-		if (managedSelector || group.Selected != "") && !mihomo.IsProbeName(group.Selected) {
-			monitorGroups = append(monitorGroups, monitor.GroupState{Group: group.Name, Selected: group.Selected, Proxies: append([]string(nil), group.Proxies...), ProbeEnabled: measured, AutomationEnabled: automatic, ManualOverride: s.manualOverride[id], LastSwitchAt: s.lastSwitch[id]})
+		// While Mihomo's auto group is the route, clashpulse does not switch.
+		if (managedSelector || group.Selected != "") && !mihomo.IsProbeName(group.Selected) && !autoNames[group.Selected] {
+			monitorGroups = append(monitorGroups, monitor.GroupState{Group: group.Name, Selected: group.Selected, Proxies: realMembers, ProbeEnabled: measured, AutomationEnabled: automatic, ManualOverride: s.manualOverride[id], LastSwitchAt: s.lastSwitch[id]})
 		}
 	}
 	for id, enabled := range s.automation {
@@ -1180,6 +1189,8 @@ func probeEnabled(groupType string, monitoring bool) bool {
 func automationEnabled(groupType string, monitoring, optedIn bool) bool {
 	return probeEnabled(groupType, monitoring) && optedIn
 }
+
+func urlTestType(groupType string) bool { return groupType == "url-test" || groupType == "URLTest" }
 
 // selectorType reports a Mihomo select group, the only kind this application
 // may move traffic in.

@@ -19,6 +19,8 @@ import (
 type groupState struct {
 	Automation bool   `json:"automation"`
 	Selected   string `json:"selected,omitempty"`
+	// Node is the last real node in use, put back when routing returns here.
+	Node string `json:"node,omitempty"`
 }
 
 // groupsFile is groups.json: per-group state keyed by group name, and the
@@ -100,15 +102,62 @@ func (s *runtimeService) applyStored(id string, state groupState) (bool, error) 
 	return true, nil
 }
 
-// focusGroup remembers the group the user opened and applies its stored
-// automation right away, so the switch needs no node press.
+// routeGroup makes Mihomo use group: an auto group is selected in every select
+// group that lists it; a select group goes back to its last real node. The
+// remembered node is recorded before an auto group takes over.
+func (s *runtimeService) routeGroup(ctx context.Context, group mihomo.Group) error {
+	file, _ := s.loadGroups()
+	picks := make(map[string]string)
+	for _, parent := range s.groups {
+		if !latencyManaged(parent) {
+			continue
+		}
+		switch {
+		case urlTestType(group.Type) && slices.Contains(parent.Proxies, group.Name):
+			if !s.isAutoGroup(parent.Selected) && parent.Selected != "" {
+				s.storeGroup(parent, func(st *groupState) { st.Node = parent.Selected })
+			}
+			picks[parent.Name] = group.Name
+		case parent.Name == group.Name && s.isAutoGroup(parent.Selected):
+			if node := file.Groups[parent.Name].Node; slices.Contains(parent.Proxies, node) {
+				picks[parent.Name] = node
+			} else if real := s.firstRealMember(parent); real != "" {
+				picks[parent.Name] = real
+			}
+		}
+	}
+	return s.restoreSelections(ctx, picks)
+}
+
+func (s *runtimeService) isAutoGroup(name string) bool {
+	group, ok := s.groups[opaqueID(name)]
+	return ok && urlTestType(group.Type)
+}
+
+func (s *runtimeService) firstRealMember(group mihomo.Group) string {
+	for _, name := range group.Proxies {
+		if !s.isAutoGroup(name) && name != "DIRECT" {
+			return name
+		}
+	}
+	return ""
+}
+
+// focusGroup remembers the group the user opened, routes Mihomo through it,
+// and applies its stored automation, so the switch needs no node press.
 func (s *runtimeService) focusGroup(ctx context.Context, id string) error {
 	group, ok := s.groups[id]
-	if !ok || !latencyManaged(group) {
+	if !ok {
 		return nil
 	}
 	s.snapshot.FocusedGroup = id
 	s.updateGroups(func(f *groupsFile) { f.Last = group.Name })
+	if err := s.routeGroup(ctx, group); err != nil {
+		return err
+	}
+	if !latencyManaged(group) {
+		return nil
+	}
 	file, err := s.loadGroups()
 	if err != nil {
 		return nil
@@ -157,5 +206,10 @@ func (s *runtimeService) restoreStored(ctx context.Context) {
 	// A failed pick never blocks a start.
 	if err := s.restoreSelections(ctx, picks); err != nil {
 		s.logRestore("stored selections not applied")
+	}
+	if last, ok := s.groups[opaqueID(file.Last)]; ok && urlTestType(last.Type) {
+		if err := s.routeGroup(ctx, last); err != nil {
+			s.logRestore("stored group route not applied")
+		}
 	}
 }

@@ -70,12 +70,10 @@ func newProxyPage(send sendIntent) *proxyPage {
 		if groupID, ok := p.groupOptions[label]; ok {
 			p.selectedGroupID = groupID
 			p.updateSelectedGroup()
-			// The service remembers select groups and applies their stored
-			// automation; its echo must not undo a later pick.
-			if group := p.selectedGroup(); group != nil && selectorGroup(group.Type) {
-				p.pending[groupID]++
-				p.send(ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: groupID})
-			}
+			// The service routes Mihomo through the group and remembers it; its
+			// echo must not undo a later pick.
+			p.pending[groupID]++
+			p.send(ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: groupID})
 		}
 	})
 	p.automation = widget.NewCheck(localize.T("Enable group automation"), func(enabled bool) {

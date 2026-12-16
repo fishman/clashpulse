@@ -774,10 +774,10 @@ func renderGroupsOf(t *testing.T, profile string, dropped *int) (map[string][]st
 func TestRenderSimplifiesGroups(t *testing.T) {
 	var dropped int
 	got, out := renderGroupsOf(t, simpleProfile, &dropped)
-	if g := strings.Join(got["top"], ","); g != "n1,n2,DIRECT" {
+	if g := strings.Join(got["top"], ","); g != "auto,n1,n2,DIRECT" {
 		t.Fatalf("top = %s", g)
 	}
-	// url-test stays standalone: real nodes only, interval and url kept.
+	// url-test holds real nodes only (interval and url kept) and is a select member.
 	if g := strings.Join(got["auto"], ","); g != "n1,n2" {
 		t.Fatalf("auto = %s", g)
 	}
@@ -794,7 +794,7 @@ func TestRenderSimplifiesGroups(t *testing.T) {
 
 func TestRenderDropsGroupsWithoutNodes(t *testing.T) {
 	var dropped int
-	got, _ := renderGroupsOf(t, simpleProfile+"  - name: hollow\n    type: select\n    proxies: [auto, backup, missing-meta]\n", &dropped)
+	got, _ := renderGroupsOf(t, simpleProfile+"  - name: hollow\n    type: select\n    proxies: [backup, missing-meta]\n", &dropped)
 	if _, ok := got["hollow"]; ok || dropped != 1 {
 		t.Fatalf("hollow kept=%v dropped=%d", got["hollow"], dropped)
 	}

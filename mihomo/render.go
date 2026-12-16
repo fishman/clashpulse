@@ -223,7 +223,8 @@ func RenderWithGroups(profile []byte, intent config.Snapshot, paths ManagedPaths
 }
 
 // renderSimpleGroups keeps groups to real nodes: fallback groups go, url-test
-// groups hold nodes only, and select groups drop url-test and fallback names.
+// groups hold nodes only, and select groups drop fallback names but keep
+// url-test names, so choosing an auto group can route Mihomo through it.
 // A group left without members is dropped; it reports how many were.
 func renderSimpleGroups(document map[string]any) (dropped int) {
 	items, _ := document["proxy-groups"].([]any)
@@ -235,16 +236,16 @@ func renderSimpleGroups(document map[string]any) (dropped int) {
 			nodes[name] = true
 		}
 	}
-	auto, groupNames := map[string]bool{}, map[string]bool{}
+	fallback, groupNames := map[string]bool{}, map[string]bool{}
 	for _, item := range items {
 		group, _ := item.(map[string]any)
 		name, _ := group["name"].(string)
 		groupNames[name] = true
-		if kind := group["type"]; kind == "url-test" || kind == "fallback" {
-			auto[name] = true
+		if group["type"] == "fallback" {
+			fallback[name] = true
 		}
 	}
-	if len(auto) == 0 {
+	if len(fallback) == 0 && !slices.ContainsFunc(items, func(i any) bool { g, _ := i.(map[string]any); return g["type"] == "url-test" }) {
 		return 0
 	}
 	kept := items[:0:0]
@@ -260,8 +261,8 @@ func renderSimpleGroups(document map[string]any) (dropped int) {
 				if kind == "url-test" {
 					return !nodes[name]
 				}
-				// A select keeps nodes, DIRECT, and other plain groups.
-				return auto[name] || !nodes[name] && !groupNames[name] && name != "DIRECT"
+				// A select keeps nodes, DIRECT, and other groups bar fallbacks.
+				return fallback[name] || !nodes[name] && !groupNames[name] && name != "DIRECT"
 			})
 			_, viaProvider := group["use"]
 			if len(group["proxies"].([]any)) == 0 && !viaProvider {
