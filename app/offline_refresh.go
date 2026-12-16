@@ -4,16 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/fishman/clashpulse/core"
 	"net/http"
-	"path/filepath"
 	"strings"
+
+	"github.com/fishman/clashpulse/core"
 
 	"github.com/fishman/clashpulse/config"
 	"github.com/fishman/clashpulse/download"
 	"github.com/fishman/clashpulse/resources"
 	"github.com/fishman/clashpulse/subscriptions"
-	"github.com/fishman/notmutt/lib/xdg"
 )
 
 // RefreshOptions controls local-only refresh diagnostics.
@@ -25,11 +24,11 @@ func Refresh(ctx context.Context, kind, id string) error {
 }
 
 func RefreshWithOptions(ctx context.Context, kind, id string, options RefreshOptions) error {
-	configHome, stateHome := xdg.ConfigHome(), xdg.StateHome()
-	if configHome == "" || stateHome == "" {
-		return fmt.Errorf("clashpulse: cannot resolve private configuration and state directories")
+	configDir, stateDir, err := appDirs()
+	if err != nil {
+		return err
 	}
-	return RefreshAtWithOptions(ctx, filepath.Join(configHome, "clashpulse"), filepath.Join(stateHome, "clashpulse"), kind, id, options)
+	return RefreshAtWithOptions(ctx, configDir, stateDir, kind, id, options)
 }
 
 func RefreshAll(ctx context.Context) error { return Refresh(ctx, "", "") }
@@ -94,11 +93,11 @@ func RefreshAtWithOptions(ctx context.Context, configDir, stateDir, kind, id str
 }
 
 func DownloadWithOptions(ctx context.Context, id string, options RefreshOptions) error {
-	configHome, stateHome := xdg.ConfigHome(), xdg.StateHome()
-	if configHome == "" || stateHome == "" {
-		return fmt.Errorf("clashpulse: cannot resolve private configuration and state directories")
+	configDir, stateDir, err := appDirs()
+	if err != nil {
+		return err
 	}
-	return DownloadAtWithOptions(ctx, filepath.Join(configHome, "clashpulse"), filepath.Join(stateHome, "clashpulse"), id, options)
+	return DownloadAtWithOptions(ctx, configDir, stateDir, id, options)
 }
 
 func DownloadAtWithOptions(ctx context.Context, configDir, stateDir, id string, options RefreshOptions) error {

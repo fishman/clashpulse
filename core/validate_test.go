@@ -4,15 +4,15 @@ import "testing"
 
 func TestCheckWebURL(t *testing.T) {
 	for raw, want := range map[string][2]bool{ // {ok for any, ok for https only}
-		"https://example.com/x":      {true, true},
-		"http://example.com/x":       {true, false},
-		"ftp://example.com":          {false, false},
-		"https://u:p@example.com":    {false, false},
-		"https://example.com/#frag":  {false, false},
-		"https://example.com/\nx":    {false, false},
-		"https:opaque":               {false, false},
-		"https://":                   {false, false},
-		"":                           {false, false},
+		"https://example.com/x":     {true, true},
+		"http://example.com/x":      {true, false},
+		"ftp://example.com":         {false, false},
+		"https://u:p@example.com":   {false, false},
+		"https://example.com/#frag": {false, false},
+		"https://example.com/\nx":   {false, false},
+		"https:opaque":              {false, false},
+		"https://":                  {false, false},
+		"":                          {false, false},
 	} {
 		if got := CheckWebURL(raw, false) == nil; got != want[0] {
 			t.Errorf("%q: any = %t", raw, got)

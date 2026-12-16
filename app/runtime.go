@@ -374,13 +374,13 @@ func (s *runtimeService) stateSnapshot() core.Snapshot {
 	state.Binary.ObservedVersion = s.cap.Version
 	state.Binary.Capabilities = nil
 	if s.cap.SupportsGeoIPDat {
-		state.Binary.Capabilities = append(state.Binary.Capabilities, "geoip.dat")
+		state.Binary.Capabilities = append(state.Binary.Capabilities, core.GeoIPFile)
 	}
 	if s.cap.SupportsGeoSiteDat {
-		state.Binary.Capabilities = append(state.Binary.Capabilities, "geosite.dat")
+		state.Binary.Capabilities = append(state.Binary.Capabilities, core.GeoSiteFile)
 	}
 	if s.cap.SupportsMMDB {
-		state.Binary.Capabilities = append(state.Binary.Capabilities, "Country.mmdb")
+		state.Binary.Capabilities = append(state.Binary.Capabilities, core.MMDBFile)
 	}
 	if s.cap.SupportsPinnedListener {
 		state.Binary.Capabilities = append(state.Binary.Capabilities, "pinned-listener")

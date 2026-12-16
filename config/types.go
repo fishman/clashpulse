@@ -1,6 +1,10 @@
 package config
 
-import "time"
+import (
+	"time"
+
+	"github.com/fishman/clashpulse/core"
+)
 
 type Snapshot struct {
 	App           App
@@ -90,9 +94,9 @@ type Subscription struct {
 type ResourceKind string
 
 const (
-	ResourceGeoIP        ResourceKind = "geoip.dat"
-	ResourceGeoSite      ResourceKind = "geosite.dat"
-	ResourceMMDB         ResourceKind = "Country.mmdb"
+	ResourceGeoIP        ResourceKind = core.GeoIPFile
+	ResourceGeoSite      ResourceKind = core.GeoSiteFile
+	ResourceMMDB         ResourceKind = core.MMDBFile
 	ResourceRuleSet      ResourceKind = "rule-set"
 	ResourceRuleProvider ResourceKind = "rule-provider"
 )

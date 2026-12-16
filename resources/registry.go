@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fishman/clashpulse/core"
+
 	"github.com/fishman/clashpulse/config"
 	"github.com/fishman/clashpulse/download"
 )
@@ -481,11 +483,11 @@ func validGeneration(value string) bool {
 func filename(resource config.Resource) string {
 	switch resource.Kind {
 	case config.ResourceGeoIP:
-		return "geoip.dat"
+		return core.GeoIPFile
 	case config.ResourceGeoSite:
-		return "geosite.dat"
+		return core.GeoSiteFile
 	case config.ResourceMMDB:
-		return "Country.mmdb"
+		return core.MMDBFile
 	default:
 		return ManagedFilename(resource)
 	}

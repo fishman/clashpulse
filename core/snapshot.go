@@ -11,7 +11,14 @@ import (
 const MaxDiagnostics = 200
 
 // MihomoCapabilities names every capability a compatibility failure may cite.
-var MihomoCapabilities = []string{"geoip.dat", "geosite.dat", "Country.mmdb", "pinned-listener"}
+// Managed data files, which Mihomo capabilities and resource kinds name alike.
+const (
+	GeoIPFile   = "geoip.dat"
+	GeoSiteFile = "geosite.dat"
+	MMDBFile    = "Country.mmdb"
+)
+
+var MihomoCapabilities = []string{GeoIPFile, GeoSiteFile, MMDBFile, "pinned-listener"}
 
 // MaxFinishedJobs bounds the recent job outcomes a snapshot retains, so a
 // client that missed a coalesced event can still read its result.

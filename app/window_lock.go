@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-
-	"github.com/fishman/notmutt/lib/xdg"
 )
 
 // ErrWindowRunning reports that this user already has a ClashPulse window.
@@ -17,11 +15,11 @@ var ErrWindowRunning = errors.New("clashpulse: another ClashPulse window is alre
 // desktop window and returns its release function. It is separate from the
 // service owner lock, because a window may attach to a service it did not start.
 func AcquireWindowLock() (func(), error) {
-	stateHome := xdg.StateHome()
-	if stateHome == "" {
-		return nil, fmt.Errorf("clashpulse: cannot resolve the private state directory")
+	_, stateDir, err := appDirs()
+	if err != nil {
+		return nil, err
 	}
-	return acquireWindowLock(filepath.Join(stateHome, "clashpulse"))
+	return acquireWindowLock(stateDir)
 }
 
 func acquireWindowLock(stateDir string) (func(), error) {

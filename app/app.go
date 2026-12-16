@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,20 +14,32 @@ import (
 // Version names this build in the Mihomo debug log header; main sets it.
 var Version = "clashpulse dev"
 
-func Run(ctx context.Context) error {
+// appName names the per-user configuration and state directories.
+const appName = "clashpulse"
+
+// appDirs are this user's private configuration and state directories.
+func appDirs() (configDir, stateDir string, err error) {
 	configHome, stateHome := xdg.ConfigHome(), xdg.StateHome()
 	if configHome == "" || stateHome == "" {
-		return fmt.Errorf("clashpulse: cannot resolve private configuration and state directories")
+		return "", "", errors.New("clashpulse: cannot resolve private configuration and state directories")
 	}
-	return RunAt(ctx, filepath.Join(configHome, "clashpulse"), filepath.Join(stateHome, "clashpulse"), "")
+	return filepath.Join(configHome, appName), filepath.Join(stateHome, appName), nil
+}
+
+func Run(ctx context.Context) error {
+	configDir, stateDir, err := appDirs()
+	if err != nil {
+		return err
+	}
+	return RunAt(ctx, configDir, stateDir, "")
 }
 
 func RunFile(ctx context.Context, path string, ready func() error) error {
-	configHome, stateHome := xdg.ConfigHome(), xdg.StateHome()
-	if configHome == "" || stateHome == "" {
-		return core.WrapActivation(core.ActivationStateCommit, fmt.Errorf("missing private home"))
+	configDir, stateDir, err := appDirs()
+	if err != nil {
+		return core.WrapActivation(core.ActivationStateCommit, err)
 	}
-	return RunFileAt(ctx, filepath.Join(configHome, "clashpulse"), filepath.Join(stateHome, "clashpulse"), "", path, ready)
+	return RunFileAt(ctx, configDir, stateDir, "", path, ready)
 }
 
 func privateDirectory(path string) error {

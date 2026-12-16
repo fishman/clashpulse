@@ -169,14 +169,14 @@ func RenderWithGroups(profile []byte, intent config.Snapshot, paths ManagedPaths
 			return nil, nil, fmt.Errorf("mihomo: resource %q has no validated absolute path", resource.ID)
 		}
 		switch resource.Kind {
-		case "geoip.dat", "geosite.dat", "Country.mmdb":
+		case core.GeoIPFile, core.GeoSiteFile, core.MMDBFile:
 			var supported bool
 			switch resource.Kind {
-			case "geoip.dat":
+			case core.GeoIPFile:
 				supported = capability.SupportsGeoIPDat
-			case "geosite.dat":
+			case core.GeoSiteFile:
 				supported = capability.SupportsGeoSiteDat
-			case "Country.mmdb":
+			case core.MMDBFile:
 				supported = capability.SupportsMMDB
 			}
 			if !supported {

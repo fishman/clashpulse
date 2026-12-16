@@ -249,7 +249,7 @@ func validManagedResourceSource(raw string) bool {
 
 func validResourceKind(value string) bool {
 	switch value {
-	case "geoip.dat", "geosite.dat", "Country.mmdb", "rule-set", "rule-provider":
+	case core.GeoIPFile, core.GeoSiteFile, core.MMDBFile, "rule-set", "rule-provider":
 		return true
 	default:
 		return false
@@ -285,9 +285,9 @@ func validResourceRuleType(value string) bool {
 
 func validResourceDeclaration(kind, format, ruleType string) bool {
 	switch kind {
-	case "geoip.dat", "geosite.dat":
+	case core.GeoIPFile, core.GeoSiteFile:
 		return format == "dat" && ruleType == ""
-	case "Country.mmdb":
+	case core.MMDBFile:
 		return format == "mmdb" && ruleType == ""
 	case "rule-set", "rule-provider":
 		return validFilterFormat(format) && validResourceRuleType(ruleType) && !(format == "mrs" && ruleType == "classical")

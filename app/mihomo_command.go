@@ -9,18 +9,17 @@ import (
 
 	"github.com/fishman/clashpulse/config"
 	"github.com/fishman/clashpulse/mihomo"
-	"github.com/fishman/notmutt/lib/xdg"
 	"gopkg.in/yaml.v3"
 )
 
 // MihomoCommand prints a foreground Mihomo run line for the active generated
 // configuration. It starts nothing and never prints config contents.
 func MihomoCommand(ctx context.Context, verbose, redact bool) (string, error) {
-	configHome, stateHome := xdg.ConfigHome(), xdg.StateHome()
-	if configHome == "" || stateHome == "" {
-		return "", fmt.Errorf("clashpulse: cannot resolve private configuration and state directories")
+	configDir, stateDir, err := appDirs()
+	if err != nil {
+		return "", err
 	}
-	return MihomoCommandAt(ctx, filepath.Join(configHome, "clashpulse"), filepath.Join(stateHome, "clashpulse"), verbose, redact)
+	return MihomoCommandAt(ctx, configDir, stateDir, verbose, redact)
 }
 
 func MihomoCommandAt(ctx context.Context, configDir, stateDir string, verbose, redact bool) (string, error) {

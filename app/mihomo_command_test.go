@@ -3,15 +3,16 @@ package app
 import (
 	"bytes"
 	"context"
-	"github.com/fishman/clashpulse/config"
-	"github.com/fishman/clashpulse/internal/localtest"
-	"github.com/fishman/clashpulse/subscriptions"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fishman/clashpulse/config"
+	"github.com/fishman/clashpulse/internal/localtest"
+	"github.com/fishman/clashpulse/subscriptions"
 )
 
 func commandDirs(t *testing.T) (configDir, stateDir string) {

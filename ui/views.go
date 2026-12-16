@@ -974,7 +974,7 @@ func (p *resourcePage) openResourceEditor(existing *core.ResourceSnapshot) {
 	e := &resourceEditor{existing: existing}
 	e.source, e.interval, e.pin = widget.NewPasswordEntry(), widget.NewEntry(), widget.NewEntry()
 	e.enabled = widget.NewCheck(localize.T("control.enable"), nil)
-	e.kind = widget.NewSelect([]string{"geoip.dat", "geosite.dat", "Country.mmdb", "rule-set", "rule-provider"}, nil)
+	e.kind = widget.NewSelect([]string{core.GeoIPFile, core.GeoSiteFile, core.MMDBFile, "rule-set", "rule-provider"}, nil)
 	e.format = widget.NewSelect([]string{"dat", "mmdb", "yaml", "text", "mrs"}, nil)
 	e.ruleType = widget.NewSelect([]string{localize.T("None"), "domain", "ipcidr", "classical"}, nil)
 	items := make([]*widget.FormItem, 0, 9)
@@ -1113,9 +1113,9 @@ func (e *resourceEditor) command() (ipc.Command, bool, error) {
 
 func validResourceCombination(kind, format, ruleType string) bool {
 	switch kind {
-	case "geoip.dat", "geosite.dat":
+	case core.GeoIPFile, core.GeoSiteFile:
 		return format == "dat" && ruleType == ""
-	case "Country.mmdb":
+	case core.MMDBFile:
 		return format == "mmdb" && ruleType == ""
 	case "rule-set", "rule-provider":
 		return (format == "yaml" || format == "text" || format == "mrs") && (ruleType == "domain" || ruleType == "ipcidr" || ruleType == "classical") && (format != "mrs" || ruleType != "classical")
