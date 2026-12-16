@@ -245,8 +245,9 @@ func TestRunAtRefreshActivateSelectAndStop(t *testing.T) {
 	state = waitAppSnapshot(t, restartCtx, restarted, func(state core.Snapshot) bool {
 		return runningGroup(state) && len(state.Subscriptions) == 1 && state.Subscriptions[0].Active && len(state.Jobs) == 0
 	})
-	if state.Groups[0].Selected != opaqueID("node-a") {
-		t.Fatalf("restarted controller did not select the active profile: %+v", state.Groups)
+	// The manual pick made before the restart is restored on the fresh start.
+	if state.Groups[0].Selected != opaqueID("node-b") {
+		t.Fatalf("restarted controller did not restore the saved pick: %+v", state.Groups)
 	}
 	restartCancel()
 	select {
