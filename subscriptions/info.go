@@ -119,20 +119,30 @@ func profileInfo(profile []byte) (*Usage, int) {
 	return ExtractInfo(document)
 }
 
-// mergeInfo lets the header win; info lines only fill what it leaves unset.
-// Remaining traffic becomes a total once the used bytes are added back.
+// mergeInfo combines header usage with the remaining traffic an info line
+// reports (info.Total holds the remaining bytes). The header gives the full
+// volume; the remainder gives the true usage, so used = total - remaining.
+// Without a header total, the remainder plus the header's used bytes is the
+// total. A remainder above the header volume contradicts it and is ignored.
+// The header still wins expiry.
 func mergeInfo(header, info *Usage) *Usage {
 	if header == nil {
 		return info
 	}
 	merged := *header
-	if info != nil {
-		if merged.Total == 0 && info.Total > 0 {
-			merged.Total = info.Total + merged.Upload + merged.Download
-		}
-		if merged.ExpiresAt == 0 {
-			merged.ExpiresAt = info.ExpiresAt
-		}
+	if info == nil {
+		return &merged
+	}
+	switch {
+	case merged.Total > 0 && info.Total > 0 && info.Total <= merged.Total:
+		used := merged.Total - info.Total
+		merged.Upload = min(merged.Upload, used)
+		merged.Download = used - merged.Upload
+	case merged.Total == 0 && info.Total > 0:
+		merged.Total = info.Total + merged.Upload + merged.Download
+	}
+	if merged.ExpiresAt == 0 {
+		merged.ExpiresAt = info.ExpiresAt
 	}
 	return &merged
 }

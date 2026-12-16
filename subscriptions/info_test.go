@@ -82,13 +82,27 @@ func TestExtractInfoRemovesItemsFromProxiesAndGroups(t *testing.T) {
 	}
 }
 
-func TestMergeInfoHeaderWins(t *testing.T) {
-	info := &Usage{Total: 50, ExpiresAt: 7}
-	if got := mergeInfo(&Usage{Upload: 5, Download: 5, Total: 100, ExpiresAt: 9}, info); *got != (Usage{Upload: 5, Download: 5, Total: 100, ExpiresAt: 9}) {
-		t.Fatalf("header overridden: %+v", got)
+func TestMergeInfoDerivesUsageFromTheRemainder(t *testing.T) {
+	info := &Usage{Total: 30, ExpiresAt: 7} // 30 bytes remain
+	// The header's volume stands; used is total minus remaining, and the
+	// header's own used bytes yield to it.
+	if got := mergeInfo(&Usage{Upload: 5, Download: 5, Total: 100, ExpiresAt: 9}, info); *got != (Usage{Upload: 5, Download: 65, Total: 100, ExpiresAt: 9}) {
+		t.Fatalf("used not derived: %+v", got)
 	}
-	if got := mergeInfo(&Usage{Upload: 5, Download: 5}, info); *got != (Usage{Upload: 5, Download: 5, Total: 60, ExpiresAt: 7}) {
+	// A header with no used bytes still ends up with the true usage.
+	if got := mergeInfo(&Usage{Total: 100}, info); *got != (Usage{Download: 70, Total: 100, ExpiresAt: 7}) {
+		t.Fatalf("empty header usage: %+v", got)
+	}
+	// More remaining than the volume contradicts the header: ignored.
+	if got := mergeInfo(&Usage{Upload: 9, Download: 9, Total: 20}, &Usage{Total: 50}); got.Upload != 9 || got.Download != 9 || got.Total != 20 {
+		t.Fatalf("contradiction: %+v", got)
+	}
+	// No header total: the remainder plus the used bytes is the volume.
+	if got := mergeInfo(&Usage{Upload: 5, Download: 5}, info); *got != (Usage{Upload: 5, Download: 5, Total: 40, ExpiresAt: 7}) {
 		t.Fatalf("gaps not filled: %+v", got)
+	}
+	if got := mergeInfo(&Usage{Upload: 5, Download: 5, Total: 100}, nil); got.Total != 100 || got.Upload != 5 {
+		t.Fatalf("no info line changed the header: %+v", got)
 	}
 	if got := mergeInfo(nil, info); *got != *info {
 		t.Fatalf("info only: %+v", got)
