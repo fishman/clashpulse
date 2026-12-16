@@ -206,6 +206,7 @@ func RenderWithGroups(profile []byte, intent config.Snapshot, paths ManagedPaths
 	if err := renderDNS(document, intent); err != nil {
 		return nil, nil, err
 	}
+	renderGroupLayout(document)
 	if err := renderURLTestDelays(document, intent.Mihomo); err != nil {
 		return nil, nil, err
 	}
@@ -215,6 +216,65 @@ func RenderWithGroups(profile []byte, intent config.Snapshot, paths ManagedPaths
 		return nil, nil, fmt.Errorf("mihomo: encode generated configuration: %w", err)
 	}
 	return encoded, declaredGroups(document), nil
+}
+
+const manualGroupName = "节点选择"
+
+// renderGroupLayout keeps real nodes out of the top-level select groups that
+// already reference automatic groups, and lists every node once in a manual
+// select group. Profiles without url-test or fallback groups are untouched.
+func renderGroupLayout(document map[string]any) {
+	groups, _ := document["proxy-groups"].([]any)
+	nodes := map[string]bool{}
+	var order []any
+	items, _ := document["proxies"].([]any)
+	for _, item := range items {
+		if entry, ok := item.(map[string]any); ok {
+			if name, _ := entry["name"].(string); name != "" && !nodes[name] {
+				nodes[name] = true
+				order = append(order, name)
+			}
+		}
+	}
+	taken := map[string]bool{}
+	auto := map[string]bool{}
+	for _, item := range groups {
+		group, _ := item.(map[string]any)
+		name, _ := group["name"].(string)
+		taken[name] = true
+		if kind := group["type"]; kind == "url-test" || kind == "fallback" {
+			auto[name] = true
+		}
+	}
+	if len(auto) == 0 || len(order) == 0 {
+		return
+	}
+	manual := manualGroupName
+	if taken[manual] || nodes[manual] {
+		manual += " (clashpulse)"
+	}
+	for _, item := range groups {
+		group, _ := item.(map[string]any)
+		members, ok := group["proxies"].([]any)
+		if !ok {
+			continue
+		}
+		name, _ := group["name"].(string)
+		switch {
+		case auto[name]:
+			group["proxies"] = slices.DeleteFunc(slices.Clone(members), func(m any) bool { n, _ := m.(string); return !nodes[n] })
+		case group["type"] == "select" && slices.ContainsFunc(members, func(m any) bool { n, _ := m.(string); return auto[n] }):
+			kept := slices.DeleteFunc(slices.Clone(members), func(m any) bool { n, _ := m.(string); return nodes[n] })
+			at := 1 + slices.IndexFunc(kept, func(m any) bool { n, _ := m.(string); return auto[n] })
+			for i, m := range kept {
+				if n, _ := m.(string); auto[n] {
+					at = i + 1
+				}
+			}
+			group["proxies"] = slices.Insert(kept, at, any(manual))
+		}
+	}
+	document["proxy-groups"] = append(groups, map[string]any{"name": manual, "type": "select", "proxies": order})
 }
 
 func declaredGroups(document map[string]any) []Group {

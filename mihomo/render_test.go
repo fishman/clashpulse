@@ -282,11 +282,13 @@ func TestRenderAppliesURLTestDelaysToOwnedGroupTypesOnly(t *testing.T) {
 	if !found {
 		t.Fatalf("url-test delay change was not reported: %v", overrides)
 	}
-	plain, err := Render(profile, config.Snapshot{}, ManagedPaths{}, controller, Capability{})
+	// Without auto groups the layout stays out of the way, so groups are untouched.
+	selectOnly := []byte("proxies:\n  - name: alpha\n    type: direct\nproxy-groups:\n  - name: traffic\n    type: select\n    proxies: [alpha]\n")
+	plain, err := Render(selectOnly, config.Snapshot{}, ManagedPaths{}, controller, Capability{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if overrides, err = ExplainOverrides(profile, plain); err != nil {
+	if overrides, err = ExplainOverrides(selectOnly, plain); err != nil {
 		t.Fatal(err)
 	}
 	for _, override := range overrides {
@@ -687,7 +689,7 @@ func TestRenderWithGroupsListsRenderedGroupsInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(groups) != 2 || groups[0].Name != "main" || groups[0].Type != "select" || strings.Join(groups[0].Proxies, ",") != "b,a,DIRECT" || groups[1].Name != "auto" || groups[0].Selected != "" {
+	if len(groups) != 3 || groups[0].Name != "main" || groups[0].Type != "select" || strings.Join(groups[0].Proxies, ",") != "b,a,DIRECT" || groups[1].Name != "auto" || groups[0].Selected != "" {
 		t.Fatalf("groups = %+v", groups)
 	}
 }
@@ -748,7 +750,73 @@ func TestRenderTunKeepsItsOwnFakeIPFilter(t *testing.T) {
 func TestRenderWithGroupsCarriesTestInterval(t *testing.T) {
 	profile := []byte("proxies:\n  - name: a\n    type: direct\nproxy-groups:\n  - {name: auto, type: url-test, interval: 300, proxies: [a]}\n  - {name: main, type: select, proxies: [a]}\n")
 	_, groups, err := RenderWithGroups(profile, config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
-	if err != nil || len(groups) != 2 || groups[0].Interval != 300 || groups[1].Interval != 0 {
+	if err != nil || len(groups) != 3 || groups[0].Interval != 300 || groups[1].Interval != 0 {
 		t.Fatalf("groups = %+v, %v", groups, err)
+	}
+}
+
+const layoutProfile = "proxies:\n  - {name: n1, type: direct}\n  - {name: n2, type: direct}\nproxy-groups:\n  - name: top\n    type: select\n    proxies: [auto, backup, n1, n2, DIRECT]\n  - name: auto\n    type: url-test\n    proxies: [n1, n2, DIRECT, backup]\n  - name: backup\n    type: fallback\n    proxies: [n2, n1]\n"
+
+func renderedGroups(t *testing.T, profile string) map[string][]string {
+	t.Helper()
+	_, groups, err := RenderWithGroups([]byte(profile), config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string][]string{}
+	for _, group := range groups {
+		byName[group.Name] = group.Proxies
+	}
+	return byName
+}
+
+func TestRenderLayoutSplitsAutoAndManualNodes(t *testing.T) {
+	got := renderedGroups(t, layoutProfile)
+	if g := strings.Join(got["top"], ","); g != "auto,backup,节点选择,DIRECT" {
+		t.Fatalf("top = %s", g)
+	}
+	if g := strings.Join(got["节点选择"], ","); g != "n1,n2" {
+		t.Fatalf("manual = %s", g)
+	}
+	if strings.Join(got["auto"], ",") != "n1,n2" {
+		t.Fatalf("auto groups = %v", got)
+	}
+}
+
+func TestRenderLayoutKeepsProfileWithoutAutoGroups(t *testing.T) {
+	got := renderedGroups(t, "proxies:\n  - {name: n1, type: direct}\nproxy-groups:\n  - name: top\n    type: select\n    proxies: [n1, DIRECT]\n")
+	if len(got) != 1 || strings.Join(got["top"], ",") != "n1,DIRECT" {
+		t.Fatalf("groups = %v", got)
+	}
+}
+
+func TestRenderLayoutDoesNotOverwriteExistingManualGroup(t *testing.T) {
+	got := renderedGroups(t, layoutProfile+"  - name: 节点选择\n    type: select\n    proxies: [n1]\n")
+	if strings.Join(got["节点选择"], ",") != "n1" || strings.Join(got["节点选择 (clashpulse)"], ",") != "n1,n2" {
+		t.Fatalf("groups = %v", got)
+	}
+	if g := strings.Join(got["top"], ","); g != "auto,backup,节点选择 (clashpulse),DIRECT" {
+		t.Fatalf("top = %s", g)
+	}
+}
+
+func TestRenderLayoutFiltersFallbackGroup(t *testing.T) {
+	got, err := Render([]byte(layoutProfile), config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Groups []struct {
+			Name    string   `yaml:"name"`
+			Proxies []string `yaml:"proxies"`
+		} `yaml:"proxy-groups"`
+	}
+	if err := yaml.Unmarshal(got, &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range document.Groups {
+		if group.Name == "backup" && strings.Join(group.Proxies, ",") != "n2,n1" {
+			t.Fatalf("backup = %v", group.Proxies)
+		}
 	}
 }
