@@ -170,3 +170,32 @@ func TestUnchangedRefreshBackfillsUsageFromStoredInfoItems(t *testing.T) {
 		t.Fatalf("usage not stored: %+v", entries)
 	}
 }
+
+func TestStripInfoRemovesMetadataEverywhere(t *testing.T) {
+	profile := `proxies:
+  - {name: "剩余流量：1 GB", type: direct}
+  - {name: "套餐到期：2030-01-02", type: direct}
+  - {name: "网址：https://example.com", type: direct}
+  - {name: "电报：t.example", type: direct}
+  - {name: "邮箱：a@example.com", type: direct}
+  - {name: "节点少请下载新客户端", type: direct}
+  - {name: "⬇️国内访问地址 example.net ➡️", type: direct}
+  - {name: "https://example.org/x", type: direct}
+  - {name: real, type: direct}
+proxy-groups:
+  - {name: g, type: select, proxies: ["网址：https://example.com", "https://example.org/x", "节点少请下载新客户端", real]}
+`
+	var document map[string]any
+	if err := yaml.Unmarshal([]byte(profile), &document); err != nil {
+		t.Fatal(err)
+	}
+	usage, _ := ExtractInfo(document)
+	proxies := document["proxies"].([]any)
+	members := document["proxy-groups"].([]any)[0].(map[string]any)["proxies"].([]any)
+	if len(proxies) != 1 || len(members) != 1 || members[0] != "real" {
+		t.Fatalf("proxies %v members %v", proxies, members)
+	}
+	if usage == nil || usage.Total != 1<<30 {
+		t.Fatalf("usage = %+v", usage)
+	}
+}

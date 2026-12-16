@@ -9,15 +9,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Some providers publish remaining traffic and expiry as pseudo-proxies.
+// Some providers publish traffic, expiry, and contact lines as pseudo-proxies.
 // infoItems is the one table of recognised name prefixes; apply parses the
 // rest of the name into usage and reports whether the value was well formed.
+// A nil apply marks a line that is only removed.
 var infoItems = []struct {
 	prefix string
 	apply  func(usage *Usage, value string) bool
 }{
 	{"剩余流量：", func(u *Usage, v string) bool { n, ok := parseSize(v); u.Total = n; return ok }},
 	{"套餐到期：", func(u *Usage, v string) bool { n, ok := parseExpiry(v); u.ExpiresAt = n; return ok }},
+	{"网址：", nil}, {"电报：", nil}, {"邮箱：", nil}, {"节点少请下载新客户端", nil}, {"⬇️国内访问地址", nil},
+	{"http://", nil}, {"https://", nil},
 }
 
 var sizePattern = regexp.MustCompile(`^(?i)(\d+(?:\.\d+)?)\s*([KMGT]?)B$`)
@@ -72,7 +75,7 @@ func ExtractInfo(document map[string]any) (usage *Usage, dropped int) {
 			if value, ok := strings.CutPrefix(name, info.prefix); ok {
 				matched = true
 				removed[name] = true
-				if !info.apply(found, value) {
+				if info.apply != nil && !info.apply(found, value) {
 					dropped++
 				}
 				break
