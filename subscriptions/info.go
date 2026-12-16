@@ -133,3 +133,23 @@ func mergeInfo(header, info *Usage) *Usage {
 	}
 	return &merged
 }
+
+// StripInfo returns the profile without provider info lines. A profile with
+// none, or that does not parse, is returned as is.
+func StripInfo(profile []byte) []byte {
+	var document map[string]any
+	if yaml.Unmarshal(profile, &document) != nil {
+		return profile
+	}
+	before, _ := document["proxies"].([]any)
+	count := len(before)
+	ExtractInfo(document)
+	if after, _ := document["proxies"].([]any); len(after) == count {
+		return profile
+	}
+	stripped, err := yaml.Marshal(document)
+	if err != nil {
+		return profile
+	}
+	return stripped
+}

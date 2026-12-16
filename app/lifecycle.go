@@ -24,6 +24,7 @@ import (
 	"github.com/fishman/clashpulse/mihomo"
 	"github.com/fishman/clashpulse/monitor"
 	"github.com/fishman/clashpulse/resources"
+	"github.com/fishman/clashpulse/subscriptions"
 )
 
 func (s *runtimeService) selectedCapability(ctx context.Context) (mihomo.Capability, error) {
@@ -115,7 +116,7 @@ func (s *runtimeService) renderGroupsWithHome(ctx context.Context, profile []byt
 			}
 		}
 	}
-	candidate, groups, err := mihomo.RenderWithGroups(profile, intent, mihomo.ManagedPaths(paths), mihomo.ControllerSettings{
+	candidate, groups, err := mihomo.RenderWithGroups(subscriptions.StripInfo(profile), intent, mihomo.ManagedPaths(paths), mihomo.ControllerSettings{
 		Address: s.controllerAddress, Socket: s.controllerSocket, Secret: s.secret, HomeDir: home, ProxyPort: intent.Mihomo.MixedPort, Probes: listeners,
 	}, capability)
 	if err != nil {

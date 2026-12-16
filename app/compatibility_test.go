@@ -41,3 +41,15 @@ func TestActivationCapabilityNamesManagedResource(t *testing.T) {
 		t.Fatalf("capability failure lost resource or leaked source: %v", err)
 	}
 }
+
+func TestRenderDropsProviderInfoItems(t *testing.T) {
+	service := &runtimeService{controllerAddress: "127.0.0.1:9090", secret: "test-secret"}
+	profile := []byte("proxies:\n  - name: \"剩余流量：1 GB\"\n    type: direct\n  - name: alpha\n    type: direct\nproxy-groups:\n  - name: g\n    type: select\n    proxies: [\"剩余流量：1 GB\", alpha]\n")
+	got, groups, err := service.renderGroupsWithHome(context.Background(), profile, config.Snapshot{DNS: config.DNS{Listen: "127.0.0.1:1053"}}, t.TempDir(), nil, mihomo.Capability{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "剩余") || len(groups) != 1 || len(groups[0].Proxies) != 1 || groups[0].Proxies[0] != "alpha" {
+		t.Fatalf("info item rendered: %s %+v", got, groups)
+	}
+}
