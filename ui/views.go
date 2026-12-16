@@ -45,6 +45,8 @@ type proxyPage struct {
 	automationHelp *widget.Label
 	// focused is the last remembered group seen in a snapshot.
 	focused string
+	// pending counts focus commands whose echo has not arrived, by group.
+	pending map[string]int
 	list    *widget.List
 	empty   *widget.Label
 	send    sendIntent
@@ -60,7 +62,7 @@ type proxyItem struct {
 }
 
 func newProxyPage(send sendIntent) *proxyPage {
-	p := &proxyPage{send: send, groupOptions: make(map[string]string)}
+	p := &proxyPage{send: send, groupOptions: make(map[string]string), pending: make(map[string]int)}
 	p.groupSelect = widget.NewSelect(nil, func(label string) {
 		if p.refreshing {
 			return
@@ -68,8 +70,12 @@ func newProxyPage(send sendIntent) *proxyPage {
 		if groupID, ok := p.groupOptions[label]; ok {
 			p.selectedGroupID = groupID
 			p.updateSelectedGroup()
-			// The service remembers the group and applies its stored automation.
-			p.send(ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: groupID})
+			// The service remembers select groups and applies their stored
+			// automation; its echo must not undo a later pick.
+			if group := p.selectedGroup(); group != nil && selectorGroup(group.Type) {
+				p.pending[groupID]++
+				p.send(ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: groupID})
+			}
 		}
 	})
 	p.automation = widget.NewCheck(localize.T("Enable group automation"), func(enabled bool) {
@@ -176,7 +182,10 @@ func (p *proxyPage) update(snapshot core.Snapshot) {
 	// A changed remembered group wins over the current pick; an unchanged one never does.
 	if snapshot.FocusedGroup != p.focused {
 		p.focused = snapshot.FocusedGroup
-		if slices.ContainsFunc(p.groups, func(g core.GroupSnapshot) bool { return g.ID == p.focused }) {
+		switch {
+		case p.pending[p.focused] > 0:
+			p.pending[p.focused]-- // echo of our own pick
+		case slices.ContainsFunc(p.groups, func(g core.GroupSnapshot) bool { return g.ID == p.focused }):
 			p.selectedGroupID = p.focused
 		}
 	}
@@ -273,9 +282,11 @@ func (p *proxyPage) notRunning() bool {
 	return group != nil && group.NotRunning
 }
 
+func selectorGroup(kind string) bool { return kind == "Selector" || kind == "select" }
+
 func (p *proxyPage) managedSelector() bool {
 	group := p.selectedGroup()
-	return group != nil && (group.Type == "Selector" || group.Type == "select")
+	return group != nil && selectorGroup(group.Type)
 }
 
 type subscriptionPage struct {

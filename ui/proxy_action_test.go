@@ -134,3 +134,20 @@ func TestChoosingAGroupSendsFocusAndHonoursTheRememberedGroup(t *testing.T) {
 		t.Fatalf("remembered group change ignored: %q", page.selectedGroupID)
 	}
 }
+
+// A slow echo of an earlier pick must not pull the page back from a later one.
+func TestFocusEchoDoesNotUndoALaterGroupPick(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	page := newProxyPage(func(ipc.Command) {})
+	groups := []core.GroupSnapshot{{ID: "g1", Label: "One", Type: "select"}, {ID: "g2", Label: "Two", Type: "select"}, {ID: "g3", Label: "Three", Type: "select"}}
+	page.update(core.Snapshot{Groups: groups, FocusedGroup: "g1"})
+	page.groupSelect.SetSelected(groupLabel(groups[1]))
+	page.groupSelect.SetSelected(groupLabel(groups[2]))
+	for _, echo := range []string{"g2", "g3"} {
+		page.update(core.Snapshot{Groups: groups, FocusedGroup: echo})
+		if page.selectedGroupID != "g3" {
+			t.Fatalf("echo of %s moved the page to %s", echo, page.selectedGroupID)
+		}
+	}
+}
