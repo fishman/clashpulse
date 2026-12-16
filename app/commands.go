@@ -149,14 +149,7 @@ func (s *runtimeService) execute(ctx context.Context, cmd ipc.Command) error {
 			}
 			return s.selectServiceGroup(ctx, serviceID, group, proxy)
 		}
-		eligible := false
-		for _, member := range group.Proxies {
-			if member == proxy {
-				eligible = true
-				break
-			}
-		}
-		if !eligible {
+		if !slices.Contains(group.Proxies, proxy) {
 			return fmt.Errorf("proxy is not a member of this group")
 		}
 		if err := s.persistGroupAutomation(cmd.GroupID, false); err != nil {
@@ -689,7 +682,7 @@ func allMeasuredSlow(groups []core.GroupSnapshot, proxies []core.ProxySnapshot, 
 		maxAge = 2*interval + 5*time.Second
 	}
 	for _, group := range groups {
-		if group.Type != "Selector" && group.Type != "select" && group.Type != "URLTest" && group.Type != "url-test" {
+		if !core.IsSelectType(group.Type) && !core.IsURLTestType(group.Type) {
 			continue
 		}
 		for _, id := range group.Proxies {

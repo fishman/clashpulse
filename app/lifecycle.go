@@ -751,14 +751,7 @@ func (s *runtimeService) restoreSelections(ctx context.Context, selected map[str
 		if group.Selected == selected[name] {
 			continue
 		}
-		eligible := false
-		for _, member := range group.Proxies {
-			if member == selected[name] {
-				eligible = true
-				break
-			}
-		}
-		if !eligible {
+		if !slices.Contains(group.Proxies, selected[name]) {
 			continue
 		}
 		if err := s.controller.Select(ctx, name, selected[name]); err != nil {
@@ -1045,7 +1038,7 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 	}
 	autoNames := make(map[string]bool)
 	for _, group := range groups {
-		if urlTestType(group.Type) {
+		if core.IsURLTestType(group.Type) {
 			autoNames[group.Name] = true
 		}
 	}
@@ -1058,7 +1051,7 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 			}
 			continue
 		}
-		if group.Type != "Selector" && group.Type != "select" && group.Type != "url-test" && group.Type != "URLTest" {
+		if !core.IsSelectType(group.Type) && !core.IsURLTestType(group.Type) {
 			continue
 		}
 		// Mihomo's GLOBAL lists every group, the probe groups included.
@@ -1190,13 +1183,9 @@ func automationEnabled(groupType string, monitoring, optedIn bool) bool {
 	return probeEnabled(groupType, monitoring) && optedIn
 }
 
-func urlTestType(groupType string) bool { return groupType == "url-test" || groupType == "URLTest" }
-
 // selectorType reports a Mihomo select group, the only kind this application
 // may move traffic in.
-func selectorType(groupType string) bool {
-	return groupType == "Selector" || groupType == "select"
-}
+func selectorType(groupType string) bool { return core.IsSelectType(groupType) }
 
 // Published node names advertise their provider's domain, and a displayed one
 // spreads with every screenshot or report, so a host in a name is masked.

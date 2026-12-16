@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fishman/clashpulse/config"
+	"github.com/fishman/clashpulse/core"
 	"github.com/fishman/clashpulse/mihomo"
 )
 
@@ -113,7 +114,7 @@ func (s *runtimeService) routeGroup(ctx context.Context, group mihomo.Group) err
 			continue
 		}
 		switch {
-		case urlTestType(group.Type) && slices.Contains(parent.Proxies, group.Name):
+		case core.IsURLTestType(group.Type) && slices.Contains(parent.Proxies, group.Name):
 			if !s.isAutoGroup(parent.Selected) && parent.Selected != "" {
 				s.storeGroup(parent, func(st *groupState) { st.Node = parent.Selected })
 			}
@@ -131,7 +132,7 @@ func (s *runtimeService) routeGroup(ctx context.Context, group mihomo.Group) err
 
 func (s *runtimeService) isAutoGroup(name string) bool {
 	group, ok := s.groups[opaqueID(name)]
-	return ok && urlTestType(group.Type)
+	return ok && core.IsURLTestType(group.Type)
 }
 
 func (s *runtimeService) firstRealMember(group mihomo.Group) string {
@@ -207,7 +208,7 @@ func (s *runtimeService) restoreStored(ctx context.Context) {
 	if err := s.restoreSelections(ctx, picks); err != nil {
 		s.logRestore("stored selections not applied")
 	}
-	if last, ok := s.groups[opaqueID(file.Last)]; ok && urlTestType(last.Type) {
+	if last, ok := s.groups[opaqueID(file.Last)]; ok && core.IsURLTestType(last.Type) {
 		if err := s.routeGroup(ctx, last); err != nil {
 			s.logRestore("stored group route not applied")
 		}

@@ -466,3 +466,8 @@ func CloneSnapshot(snapshot Snapshot) Snapshot {
 	}
 	return out
 }
+
+// Controller and profile spell group types differently ("Selector" / "select",
+// "URLTest" / "url-test"); these are the one place that knows both.
+func IsSelectType(kind string) bool  { return kind == "Selector" || kind == "select" }
+func IsURLTestType(kind string) bool { return kind == "URLTest" || kind == "url-test" }

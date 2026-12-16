@@ -280,11 +280,9 @@ func (p *proxyPage) notRunning() bool {
 	return group != nil && group.NotRunning
 }
 
-func selectorGroup(kind string) bool { return kind == "Selector" || kind == "select" }
-
 func (p *proxyPage) managedSelector() bool {
 	group := p.selectedGroup()
-	return group != nil && selectorGroup(group.Type)
+	return group != nil && core.IsSelectType(group.Type)
 }
 
 type subscriptionPage struct {

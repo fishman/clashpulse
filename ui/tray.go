@@ -36,7 +36,7 @@ func primeTrayTitle(a fyne.App) {
 func selectedProfileLatency(snapshot core.Snapshot) (int64, bool) {
 	latencies := make([]int64, 0, len(snapshot.Groups))
 	for _, group := range snapshot.Groups {
-		if group.Type != "Selector" && group.Type != "select" && group.Type != "URLTest" && group.Type != "url-test" {
+		if !core.IsSelectType(group.Type) && !core.IsURLTestType(group.Type) {
 			continue
 		}
 		found := false
@@ -157,7 +157,7 @@ func (d *desktopUI) trayMenu(snapshot core.Snapshot) *fyne.Menu {
 
 	groups := make([]*fyne.MenuItem, 0, len(snapshot.Groups))
 	for _, group := range snapshot.Groups {
-		if group.Type != "Selector" && group.Type != "select" {
+		if !core.IsSelectType(group.Type) {
 			continue
 		}
 		groupID := group.ID

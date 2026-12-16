@@ -240,19 +240,19 @@ func rowState(enabled, validated bool, failure string) pillState {
 // groupModeText is the one-line mode tag for a group; "" for kinds this
 // application neither switches nor shows as automatic.
 func groupModeText(group core.GroupSnapshot) string {
-	switch strings.ToLower(group.Type) {
-	case "select", "selector":
+	switch {
+	case core.IsSelectType(group.Type):
 		if group.AutomationEnabled {
 			return localize.T("Clashpulse auto")
 		}
 		return localize.T("Manual")
-	case "url-test", "urltest":
+	case core.IsURLTestType(group.Type):
 		text := localize.T("Mihomo auto")
 		if group.IntervalSeconds > 0 {
 			text += " - " + fmt.Sprintf(localize.T("tests every %d s"), group.IntervalSeconds)
 		}
 		return text
-	case "fallback":
+	case group.Type == "fallback":
 		return localize.T("Mihomo auto")
 	}
 	return ""

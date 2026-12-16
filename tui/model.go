@@ -1659,7 +1659,7 @@ func (m Model) groupNotRunning(groupID string) bool {
 func (m Model) managedSelector(groupID string) bool {
 	for _, group := range m.snapshot.Snapshot.Groups {
 		if group.ID == groupID {
-			return group.Type == "Selector" || group.Type == "select"
+			return core.IsSelectType(group.Type)
 		}
 	}
 	return false
