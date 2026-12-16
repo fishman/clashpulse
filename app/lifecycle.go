@@ -118,6 +118,9 @@ func (s *runtimeService) renderGroupsWithHome(ctx context.Context, profile []byt
 	}
 	candidate, groups, err := mihomo.RenderWithGroups(subscriptions.StripInfo(profile), intent, mihomo.ManagedPaths(paths), mihomo.ControllerSettings{
 		Address: s.controllerAddress, Socket: s.controllerSocket, Secret: s.secret, HomeDir: home, ProxyPort: intent.Mihomo.MixedPort, Probes: listeners,
+		OnDroppedGroups: func(int) {
+			s.appendDiagnostic(diagnosticEvent{Kind: "render_groups", Severity: "info", Message: "groups without nodes were dropped", At: time.Now().UTC()})
+		},
 	}, capability)
 	if err != nil {
 		var missing *mihomo.CapabilityError

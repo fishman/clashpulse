@@ -258,8 +258,8 @@ func TestRenderAppliesURLTestDelaysToOwnedGroupTypesOnly(t *testing.T) {
 	if configured["auto"]["interval"] != 600 || configured["auto"]["tolerance"] != 50 {
 		t.Fatalf("url-test group delay = %v", configured["auto"])
 	}
-	if configured["backup"]["interval"] != 600 || configured["backup"]["tolerance"] != 50 {
-		t.Fatalf("fallback group delay = %v", configured["backup"])
+	if configured["backup"] != nil {
+		t.Fatalf("fallback group survived: %v", configured["backup"])
 	}
 	if configured["traffic"]["interval"] != nil || configured["traffic"]["tolerance"] != nil {
 		t.Fatalf("select group was given delay settings: %v", configured["traffic"])
@@ -684,12 +684,12 @@ func TestRenderSteadyStreamRejectsNonListProxyGroups(t *testing.T) {
 }
 
 func TestRenderWithGroupsListsRenderedGroupsInOrder(t *testing.T) {
-	profile := []byte("proxies:\n  - name: a\n    type: direct\nproxy-groups:\n  - name: main\n    type: select\n    proxies: [b, a, DIRECT]\n  - name: auto\n    type: url-test\n    proxies: [a]\n  - name: other\n    type: relay\n    proxies: [a]\n")
+	profile := []byte("proxies:\n  - name: a\n    type: direct\n  - name: b\n    type: direct\nproxy-groups:\n  - name: main\n    type: select\n    proxies: [b, a, DIRECT]\n  - name: auto\n    type: url-test\n    proxies: [a]\n  - name: other\n    type: relay\n    proxies: [a]\n")
 	_, groups, err := RenderWithGroups(profile, config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(groups) != 3 || groups[0].Name != "main" || groups[0].Type != "select" || strings.Join(groups[0].Proxies, ",") != "b,a,DIRECT" || groups[1].Name != "auto" || groups[0].Selected != "" {
+	if len(groups) != 2 || groups[0].Name != "main" || groups[0].Type != "select" || strings.Join(groups[0].Proxies, ",") != "b,a,DIRECT" || groups[1].Name != "auto" || groups[0].Selected != "" {
 		t.Fatalf("groups = %+v", groups)
 	}
 }
@@ -750,16 +750,17 @@ func TestRenderTunKeepsItsOwnFakeIPFilter(t *testing.T) {
 func TestRenderWithGroupsCarriesTestInterval(t *testing.T) {
 	profile := []byte("proxies:\n  - name: a\n    type: direct\nproxy-groups:\n  - {name: auto, type: url-test, interval: 300, proxies: [a]}\n  - {name: main, type: select, proxies: [a]}\n")
 	_, groups, err := RenderWithGroups(profile, config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
-	if err != nil || len(groups) != 3 || groups[0].Interval != 300 || groups[1].Interval != 0 {
+	if err != nil || len(groups) != 2 || groups[0].Interval != 300 || groups[1].Interval != 0 {
 		t.Fatalf("groups = %+v, %v", groups, err)
 	}
 }
 
-const layoutProfile = "proxies:\n  - {name: n1, type: direct}\n  - {name: n2, type: direct}\nproxy-groups:\n  - name: top\n    type: select\n    proxies: [auto, backup, n1, n2, DIRECT]\n  - name: auto\n    type: url-test\n    proxies: [n1, n2, DIRECT, backup]\n  - name: backup\n    type: fallback\n    proxies: [n2, n1]\n"
+const simpleProfile = "proxies:\n  - {name: n1, type: direct}\n  - {name: n2, type: direct}\nproxy-groups:\n  - name: top\n    type: select\n    proxies: [auto, backup, n1, n2, DIRECT]\n  - name: auto\n    type: url-test\n    interval: 300\n    url: http://probe.example.com/generate_204\n    proxies: [n1, n2, DIRECT, top, backup]\n  - name: backup\n    type: fallback\n    proxies: [n2, n1]\n"
 
-func renderedGroups(t *testing.T, profile string) map[string][]string {
+func renderGroupsOf(t *testing.T, profile string, dropped *int) (map[string][]string, string) {
 	t.Helper()
-	_, groups, err := RenderWithGroups([]byte(profile), config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
+	settings := ControllerSettings{Address: "127.0.0.1:9090", Secret: "s", OnDroppedGroups: func(n int) { *dropped += n }}
+	out, groups, err := RenderWithGroups([]byte(profile), config.Snapshot{}, ManagedPaths{}, settings, Capability{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -767,56 +768,42 @@ func renderedGroups(t *testing.T, profile string) map[string][]string {
 	for _, group := range groups {
 		byName[group.Name] = group.Proxies
 	}
-	return byName
+	return byName, string(out)
 }
 
-func TestRenderLayoutSplitsAutoAndManualNodes(t *testing.T) {
-	got := renderedGroups(t, layoutProfile)
-	if g := strings.Join(got["top"], ","); g != "auto,backup,节点选择,DIRECT" {
+func TestRenderSimplifiesGroups(t *testing.T) {
+	var dropped int
+	got, out := renderGroupsOf(t, simpleProfile, &dropped)
+	if g := strings.Join(got["top"], ","); g != "n1,n2,DIRECT" {
 		t.Fatalf("top = %s", g)
 	}
-	if g := strings.Join(got["节点选择"], ","); g != "n1,n2" {
-		t.Fatalf("manual = %s", g)
+	// url-test stays standalone: real nodes only, interval and url kept.
+	if g := strings.Join(got["auto"], ","); g != "n1,n2" {
+		t.Fatalf("auto = %s", g)
 	}
-	if strings.Join(got["auto"], ",") != "n1,n2" {
-		t.Fatalf("auto groups = %v", got)
+	if !strings.Contains(out, "interval: 300") || !strings.Contains(out, "url: http://probe.example.com/generate_204") {
+		t.Fatalf("auto group lost interval or url:\n%s", out)
 	}
-}
-
-func TestRenderLayoutKeepsProfileWithoutAutoGroups(t *testing.T) {
-	got := renderedGroups(t, "proxies:\n  - {name: n1, type: direct}\nproxy-groups:\n  - name: top\n    type: select\n    proxies: [n1, DIRECT]\n")
-	if len(got) != 1 || strings.Join(got["top"], ",") != "n1,DIRECT" {
-		t.Fatalf("groups = %v", got)
+	if strings.Contains(out, "backup") || strings.Contains(out, "fallback") {
+		t.Fatalf("fallback group survived:\n%s", out)
 	}
-}
-
-func TestRenderLayoutDoesNotOverwriteExistingManualGroup(t *testing.T) {
-	got := renderedGroups(t, layoutProfile+"  - name: 节点选择\n    type: select\n    proxies: [n1]\n")
-	if strings.Join(got["节点选择"], ",") != "n1" || strings.Join(got["节点选择 (clashpulse)"], ",") != "n1,n2" {
-		t.Fatalf("groups = %v", got)
-	}
-	if g := strings.Join(got["top"], ","); g != "auto,backup,节点选择 (clashpulse),DIRECT" {
-		t.Fatalf("top = %s", g)
+	if _, ok := got["节点选择"]; ok || dropped != 0 {
+		t.Fatalf("groups = %v, dropped %d", got, dropped)
 	}
 }
 
-func TestRenderLayoutFiltersFallbackGroup(t *testing.T) {
-	got, err := Render([]byte(layoutProfile), config.Snapshot{}, ManagedPaths{}, ControllerSettings{Address: "127.0.0.1:9090", Secret: "s"}, Capability{})
-	if err != nil {
-		t.Fatal(err)
+func TestRenderDropsGroupsWithoutNodes(t *testing.T) {
+	var dropped int
+	got, _ := renderGroupsOf(t, simpleProfile+"  - name: hollow\n    type: select\n    proxies: [auto, backup, missing-meta]\n", &dropped)
+	if _, ok := got["hollow"]; ok || dropped != 1 {
+		t.Fatalf("hollow kept=%v dropped=%d", got["hollow"], dropped)
 	}
-	var document struct {
-		Groups []struct {
-			Name    string   `yaml:"name"`
-			Proxies []string `yaml:"proxies"`
-		} `yaml:"proxy-groups"`
-	}
-	if err := yaml.Unmarshal(got, &document); err != nil {
-		t.Fatal(err)
-	}
-	for _, group := range document.Groups {
-		if group.Name == "backup" && strings.Join(group.Proxies, ",") != "n2,n1" {
-			t.Fatalf("backup = %v", group.Proxies)
-		}
+}
+
+func TestRenderKeepsProfileWithoutAutoGroups(t *testing.T) {
+	var dropped int
+	got, _ := renderGroupsOf(t, "proxies:\n  - {name: n1, type: direct}\nproxy-groups:\n  - name: top\n    type: select\n    proxies: [n1, DIRECT]\n", &dropped)
+	if len(got) != 1 || strings.Join(got["top"], ",") != "n1,DIRECT" || dropped != 0 {
+		t.Fatalf("groups = %v dropped %d", got, dropped)
 	}
 }
