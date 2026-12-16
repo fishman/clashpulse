@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -161,6 +162,11 @@ func (s *Service) refresh(ctx context.Context, id string, supplied *config.Subsc
 		return Result{ID: id, CheckedAt: checkedAt, Hash: record.Hash, Usage: cloneUsage(usage)}, nil
 	}
 	profile := response.Body
+	info, dropped := profileInfo(profile)
+	if dropped > 0 {
+		log.Printf("subscriptions: dropped %d unrecognised profile info line(s)", dropped)
+	}
+	usage = mergeInfo(usage, info)
 	profileHash := hashBytes(profile)
 	if record.Hash != "" && profileHash == record.Hash && (downloadOnly || !record.DownloadedOnly) {
 		if err := s.touch(id, checkedAt, response.ETag, response.LastModified, usage); err != nil {
