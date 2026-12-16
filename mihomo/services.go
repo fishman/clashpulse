@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/fishman/clashpulse/config"
+	"github.com/fishman/clashpulse/core"
 	"github.com/fishman/clashpulse/filters"
 	"github.com/fishman/clashpulse/services"
 )
@@ -64,7 +65,7 @@ func renderServices(document map[string]any, intent config.Snapshot) error {
 		if existing[name] {
 			return fmt.Errorf("mihomo: source profile already defines %q, the group for service %s", name, def.ID)
 		}
-		groups = append(groups, map[string]any{"name": name, "type": "select", "include-all": true})
+		groups = append(groups, map[string]any{"name": name, "type": core.GroupSelect, "include-all": true})
 		if service.DomainsResource != "" {
 			rules = append(rules, "RULE-SET,"+filters.Name(service.DomainsResource)+","+name)
 			continue

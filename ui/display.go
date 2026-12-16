@@ -252,7 +252,7 @@ func groupModeText(group core.GroupSnapshot) string {
 			text += " - " + fmt.Sprintf(localize.T("tests every %d s"), group.IntervalSeconds)
 		}
 		return text
-	case group.Type == "fallback":
+	case group.Type == core.GroupFallback:
 		return localize.T("Mihomo auto")
 	}
 	return ""

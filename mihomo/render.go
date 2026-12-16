@@ -236,43 +236,50 @@ func renderSimpleGroups(document map[string]any) (dropped int) {
 			nodes[name] = true
 		}
 	}
-	fallback, groupNames := map[string]bool{}, map[string]bool{}
+	gone, groupNames := map[string]bool{}, map[string]bool{}
 	for _, item := range items {
 		group, _ := item.(map[string]any)
 		name, _ := group["name"].(string)
 		groupNames[name] = true
-		if group["type"] == "fallback" {
-			fallback[name] = true
+		if group["type"] == core.GroupFallback {
+			gone[name] = true
 		}
 	}
-	if len(fallback) == 0 && !slices.ContainsFunc(items, func(i any) bool { g, _ := i.(map[string]any); return g["type"] == "url-test" }) {
+	if len(gone) == 0 && !slices.ContainsFunc(items, func(i any) bool { g, _ := i.(map[string]any); return g["type"] == core.GroupURLTest }) {
 		return 0
 	}
-	kept := items[:0:0]
-	for _, item := range items {
-		group, _ := item.(map[string]any)
-		kind := group["type"]
-		if kind == "fallback" {
-			continue
-		}
-		if members, ok := group["proxies"].([]any); ok && (kind == "select" || kind == "url-test") {
-			group["proxies"] = slices.DeleteFunc(slices.Clone(members), func(m any) bool {
-				name, _ := m.(string)
-				if kind == "url-test" {
-					return !nodes[name]
-				}
-				// A select keeps nodes, DIRECT, and other groups bar fallbacks.
-				return fallback[name] || !nodes[name] && !groupNames[name] && name != "DIRECT"
-			})
-			_, viaProvider := group["use"]
-			if len(group["proxies"].([]any)) == 0 && !viaProvider {
-				dropped++
+	// A dropped group leaves its name out of other groups, which may empty
+	// them in turn, so repeat until nothing more goes.
+	for changed := true; changed; {
+		changed = false
+		kept := items[:0:0]
+		for _, item := range items {
+			group, _ := item.(map[string]any)
+			name, _ := group["name"].(string)
+			kind := group["type"]
+			if gone[name] {
 				continue
 			}
+			if members, ok := group["proxies"].([]any); ok && (kind == core.GroupSelect || kind == core.GroupURLTest) {
+				group["proxies"] = slices.DeleteFunc(slices.Clone(members), func(m any) bool {
+					member, _ := m.(string)
+					if kind == core.GroupURLTest {
+						return !nodes[member]
+					}
+					// A select keeps nodes, DIRECT, and other live groups.
+					return gone[member] || !nodes[member] && !groupNames[member] && member != core.TargetDirect
+				})
+				if _, viaProvider := group["use"]; len(group["proxies"].([]any)) == 0 && !viaProvider {
+					gone[name], changed = true, true
+					dropped++
+					continue
+				}
+			}
+			kept = append(kept, item)
 		}
-		kept = append(kept, item)
+		items = kept
 	}
-	document["proxy-groups"] = kept
+	document["proxy-groups"] = items
 	return dropped
 }
 
@@ -283,7 +290,7 @@ func declaredGroups(document map[string]any) []Group {
 		fields, _ := item.(map[string]any)
 		name, _ := fields["name"].(string)
 		kind, _ := fields["type"].(string)
-		if name == "" || IsProbeName(name) || (kind != "select" && kind != "url-test") {
+		if name == "" || IsProbeName(name) || (kind != core.GroupSelect && kind != core.GroupURLTest) {
 			continue
 		}
 		group := Group{Name: name, Type: kind}
@@ -327,7 +334,7 @@ func renderProbes(document map[string]any, listeners []ProbeListener) error {
 	rendered := make([]any, 0, ProbeSlots)
 	for i, listener := range listeners {
 		name := ProbeName(i + 1)
-		groups = append(groups, map[string]any{"name": name, "type": "select", "include-all": true})
+		groups = append(groups, map[string]any{"name": name, "type": core.GroupSelect, "include-all": true})
 		rendered = append(rendered, map[string]any{
 			"name": name, "type": "mixed", "listen": "127.0.0.1", "port": listener.Port, "proxy": name,
 			"users": []any{map[string]any{"username": listener.Username, "password": listener.Password}},
@@ -360,7 +367,7 @@ func renderURLTestDelays(document map[string]any, settings config.Mihomo) error 
 		}
 		// Only the automatically tested group types read these keys.
 		switch group["type"] {
-		case "url-test", "fallback":
+		case core.GroupURLTest, core.GroupFallback:
 		default:
 			continue
 		}
@@ -437,7 +444,7 @@ func renderFilters(document map[string]any, registry *filters.Registry) error {
 	if len(references) == 0 {
 		return nil
 	}
-	known := map[string]bool{"DIRECT": true, "REJECT": true}
+	known := map[string]bool{core.TargetDirect: true, core.TargetReject: true}
 	if raw := document["proxy-groups"]; raw != nil {
 		groups, ok := raw.([]any)
 		if !ok {

@@ -467,7 +467,19 @@ func CloneSnapshot(snapshot Snapshot) Snapshot {
 	return out
 }
 
-// Controller and profile spell group types differently ("Selector" / "select",
-// "URLTest" / "url-test"); these are the one place that knows both.
-func IsSelectType(kind string) bool  { return kind == "Selector" || kind == "select" }
-func IsURLTestType(kind string) bool { return kind == "URLTest" || kind == "url-test" }
+// Group types as profiles spell them, the builtin targets, and the controller's
+// spellings; this block is the one place that knows the strings.
+const (
+	GroupSelect   = "select"
+	GroupURLTest  = "url-test"
+	GroupFallback = "fallback"
+
+	TargetDirect = "DIRECT"
+	TargetReject = "REJECT"
+
+	controllerSelector = "Selector"
+	controllerURLTest  = "URLTest"
+)
+
+func IsSelectType(kind string) bool  { return kind == controllerSelector || kind == GroupSelect }
+func IsURLTestType(kind string) bool { return kind == controllerURLTest || kind == GroupURLTest }

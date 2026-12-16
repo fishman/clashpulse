@@ -137,7 +137,7 @@ func (s *runtimeService) isAutoGroup(name string) bool {
 
 func (s *runtimeService) firstRealMember(group mihomo.Group) string {
 	for _, name := range group.Proxies {
-		if !s.isAutoGroup(name) && name != "DIRECT" {
+		if !s.isAutoGroup(name) && name != core.TargetDirect {
 			return name
 		}
 	}
