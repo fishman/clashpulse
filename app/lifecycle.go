@@ -1070,7 +1070,10 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 		labels := make(map[string]int, len(group.Proxies))
 		// Other groups are routes, not nodes: never listed, probed, or picked.
 		realMembers := slices.DeleteFunc(slices.Clone(group.Proxies), func(name string) bool { return groupNames[name] })
-		for proxyIndex, name := range realMembers {
+		for proxyIndex, name := range group.Proxies {
+			if groupNames[name] {
+				continue
+			}
 			proxyID := opaqueID(name)
 			s.proxies[proxyID] = name
 			view.Proxies = append(view.Proxies, proxyID)
