@@ -103,9 +103,9 @@ func (s *runtimeService) applyStored(id string, state groupState) (bool, error) 
 	return true, nil
 }
 
-// routeGroup makes Mihomo use group: an auto group is selected in every select
-// group that lists it; a select group goes back to its last real node. The
-// remembered node is recorded before an auto group takes over.
+// routeGroup makes Mihomo use group: it is selected in every select group that
+// lists it, and a select group that is itself routed elsewhere goes back to
+// its last real node. A parent's real node is recorded before a group takes over.
 func (s *runtimeService) routeGroup(ctx context.Context, group mihomo.Group) error {
 	file, _ := s.loadGroups()
 	picks := make(map[string]string)
@@ -114,12 +114,12 @@ func (s *runtimeService) routeGroup(ctx context.Context, group mihomo.Group) err
 			continue
 		}
 		switch {
-		case core.IsURLTestType(group.Type) && slices.Contains(parent.Proxies, group.Name):
-			if !s.isAutoGroup(parent.Selected) && parent.Selected != "" {
+		case parent.Name != group.Name && slices.Contains(parent.Proxies, group.Name):
+			if !s.isGroup(parent.Selected) && parent.Selected != "" {
 				s.storeGroup(parent, func(st *groupState) { st.Node = parent.Selected })
 			}
 			picks[parent.Name] = group.Name
-		case parent.Name == group.Name && s.isAutoGroup(parent.Selected):
+		case parent.Name == group.Name && s.isGroup(parent.Selected):
 			if node := file.Groups[parent.Name].Node; slices.Contains(parent.Proxies, node) {
 				picks[parent.Name] = node
 			} else if real := s.firstRealMember(parent); real != "" {
@@ -130,14 +130,14 @@ func (s *runtimeService) routeGroup(ctx context.Context, group mihomo.Group) err
 	return s.restoreSelections(ctx, picks)
 }
 
-func (s *runtimeService) isAutoGroup(name string) bool {
-	group, ok := s.groups[opaqueID(name)]
-	return ok && core.IsURLTestType(group.Type)
+func (s *runtimeService) isGroup(name string) bool {
+	_, ok := s.groups[opaqueID(name)]
+	return ok
 }
 
 func (s *runtimeService) firstRealMember(group mihomo.Group) string {
 	for _, name := range group.Proxies {
-		if !s.isAutoGroup(name) && name != core.TargetDirect {
+		if !s.isGroup(name) && name != core.TargetDirect {
 			return name
 		}
 	}
@@ -208,7 +208,7 @@ func (s *runtimeService) restoreStored(ctx context.Context) {
 	if err := s.restoreSelections(ctx, picks); err != nil {
 		s.logRestore("stored selections not applied")
 	}
-	if last, ok := s.groups[opaqueID(file.Last)]; ok && core.IsURLTestType(last.Type) {
+	if last, ok := s.groups[opaqueID(file.Last)]; ok {
 		if err := s.routeGroup(ctx, last); err != nil {
 			s.logRestore("stored group route not applied")
 		}

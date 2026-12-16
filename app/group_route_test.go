@@ -18,21 +18,28 @@ import (
 
 // routeRuntime serves a select group "main" listing the url-test group "auto".
 func routeRuntime(t *testing.T) (*runtimeService, func() string) {
+	service, now := routeRuntimeGroups(t)
+	return service, func() string { return now("main") }
+}
+
+// routeRuntimeGroups also has "outer", a select listing "main" and "auto".
+func routeRuntimeGroups(t *testing.T) (*runtimeService, func(group string) string) {
 	t.Helper()
 	var mu sync.Mutex
-	now := "n1"
+	current := map[string]string{"main": "n1", "outer": "n1"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
-		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/proxies/main") {
+		if r.Method == http.MethodPut {
 			var body struct{ Name string }
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			now = body.Name
+			current[strings.TrimPrefix(r.URL.Path, "/proxies/")] = body.Name
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		_, _ = w.Write([]byte(`{"proxies":{` +
-			`"main":{"name":"main","type":"Selector","all":["auto","n1","n2"],"now":"` + now + `"},` +
+			`"outer":{"name":"outer","type":"Selector","all":["main","auto","n1"],"now":"` + current["outer"] + `"},` +
+			`"main":{"name":"main","type":"Selector","all":["auto","n1","n2"],"now":"` + current["main"] + `"},` +
 			`"auto":{"name":"auto","type":"URLTest","all":["n1","n2"],"now":"n1"},` +
 			`"n1":{"name":"n1","type":"Direct"},"n2":{"name":"n2","type":"Direct"}}}`))
 	}))
@@ -60,7 +67,7 @@ func routeRuntime(t *testing.T) (*runtimeService, func() string) {
 	if err := service.refreshGroups(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return service, func() string { mu.Lock(); defer mu.Unlock(); return now }
+	return service, func(group string) string { mu.Lock(); defer mu.Unlock(); return current[group] }
 }
 
 func TestChoosingAnAutoGroupRoutesMihomoThroughItAndBack(t *testing.T) {
@@ -104,5 +111,23 @@ func TestReturningToAGroupWithoutAHistoryPicksItsFirstNode(t *testing.T) {
 	}
 	if got := now(); got != "n1" {
 		t.Fatalf("route = %q, want the first real node", got)
+	}
+}
+
+// Choosing a select group that another select lists tells Mihomo to use it.
+func TestChoosingANestedSelectGroupRoutesTheParentThroughIt(t *testing.T) {
+	service, now := routeRuntimeGroups(t)
+	ctx := context.Background()
+	if err := service.execute(ctx, ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: opaqueID("main")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := now("outer"); got != "main" {
+		t.Fatalf("outer routes through %q, want main", got)
+	}
+	if err := service.execute(ctx, ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: opaqueID("auto")}); err != nil {
+		t.Fatal(err)
+	}
+	if now("outer") != "auto" || now("main") != "auto" {
+		t.Fatalf("outer=%q main=%q, want both through auto", now("outer"), now("main"))
 	}
 }

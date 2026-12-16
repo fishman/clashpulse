@@ -1036,11 +1036,9 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 			mihomoMillis[proxy.Name] = proxy.DelayMillis
 		}
 	}
-	autoNames := make(map[string]bool)
+	groupNames := make(map[string]bool, len(groups))
 	for _, group := range groups {
-		if core.IsURLTestType(group.Type) {
-			autoNames[group.Name] = true
-		}
+		groupNames[group.Name] = true
 	}
 	var streamMembers []string
 	for groupIndex, group := range groups {
@@ -1070,8 +1068,8 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 		automatic := automationEnabled(group.Type, settings.Enabled, s.automation[id]) && !serviceGroup
 		view := core.GroupSnapshot{ID: id, Label: proxyDisplayLabel(group.Name, "Group", groupIndex+1), Type: group.Type, Selected: opaqueID(group.Selected), AutomationEnabled: automatic, ManualOverride: s.manualOverride[id], IntervalSeconds: s.groupIntervals[group.Name]}
 		labels := make(map[string]int, len(group.Proxies))
-		// Auto groups are routes, not nodes: never listed, probed, or picked.
-		realMembers := slices.DeleteFunc(slices.Clone(group.Proxies), func(name string) bool { return autoNames[name] })
+		// Other groups are routes, not nodes: never listed, probed, or picked.
+		realMembers := slices.DeleteFunc(slices.Clone(group.Proxies), func(name string) bool { return groupNames[name] })
 		for proxyIndex, name := range realMembers {
 			proxyID := opaqueID(name)
 			s.proxies[proxyID] = name
@@ -1092,8 +1090,8 @@ func (s *runtimeService) refreshGroups(ctx context.Context) error {
 			continue
 		}
 		// A selection of a hidden probe group cannot be monitored.
-		// While Mihomo's auto group is the route, clashpulse does not switch.
-		if (managedSelector || group.Selected != "") && !mihomo.IsProbeName(group.Selected) && !autoNames[group.Selected] {
+		// While another group is the route, clashpulse does not switch.
+		if (managedSelector || group.Selected != "") && !mihomo.IsProbeName(group.Selected) && !groupNames[group.Selected] {
 			monitorGroups = append(monitorGroups, monitor.GroupState{Group: group.Name, Selected: group.Selected, Proxies: realMembers, ProbeEnabled: measured, AutomationEnabled: automatic, ManualOverride: s.manualOverride[id], LastSwitchAt: s.lastSwitch[id]})
 		}
 	}
