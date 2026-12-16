@@ -349,7 +349,7 @@ func (d *desktopUI) postSnapshot(snapshot core.Snapshot) {
 				d.activity.dialog.Refresh()
 			}
 		}
-		if first || !reflect.DeepEqual(previous.Groups, immutable.Groups) || !reflect.DeepEqual(previous.Proxies, immutable.Proxies) || previous.Monitor != immutable.Monitor {
+		if first || !reflect.DeepEqual(previous.Groups, immutable.Groups) || !reflect.DeepEqual(previous.Proxies, immutable.Proxies) || previous.Monitor != immutable.Monitor || previous.FocusedGroup != immutable.FocusedGroup {
 			d.proxyPage.update(immutable)
 		}
 		d.proxyPage.setStreamProbe(immutable.AnyGroupRunning())

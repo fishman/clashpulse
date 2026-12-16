@@ -103,3 +103,34 @@ func TestShowRevisionRaisesTheWindow(t *testing.T) {
 		t.Fatalf("raised %d times, want 1", raised)
 	}
 }
+
+func TestChoosingAGroupSendsFocusAndHonoursTheRememberedGroup(t *testing.T) {
+	app := test.NewApp()
+	defer app.Quit()
+	var sent []ipc.Command
+	page := newProxyPage(func(c ipc.Command) { sent = append(sent, c) })
+	groups := []core.GroupSnapshot{{ID: "g1", Label: "One", Type: "select"}, {ID: "g2", Label: "Two", Type: "select"}}
+	// The remembered group opens first, ahead of the first in the list.
+	page.update(core.Snapshot{Groups: groups, FocusedGroup: "g2"})
+	if page.selectedGroupID != "g2" {
+		t.Fatalf("opened on %q, want the remembered g2", page.selectedGroupID)
+	}
+	if len(sent) != 0 {
+		t.Fatalf("restoring the remembered group sent %+v", sent)
+	}
+	page.groupSelect.SetSelected(groupLabel(groups[0]))
+	if len(sent) != 1 || sent[0].Kind != ipc.CommandFocusGroup || sent[0].GroupID != "g1" {
+		t.Fatalf("choosing a group sent %+v", sent)
+	}
+	// Later snapshots with the same remembered group do not undo the user's pick.
+	page.update(core.Snapshot{Groups: groups, FocusedGroup: "g2"})
+	if page.selectedGroupID != "g1" {
+		t.Fatalf("a refresh moved the selection to %q", page.selectedGroupID)
+	}
+	// A new remembered group (another client chose it) does.
+	page.update(core.Snapshot{Groups: groups, FocusedGroup: "g1"})
+	page.update(core.Snapshot{Groups: groups, FocusedGroup: "g2"})
+	if page.selectedGroupID != "g2" {
+		t.Fatalf("remembered group change ignored: %q", page.selectedGroupID)
+	}
+}

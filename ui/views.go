@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -42,9 +43,11 @@ type proxyPage struct {
 	groupMode   *widget.Label
 	// automationHelp explains a disabled toggle.
 	automationHelp *widget.Label
-	list           *widget.List
-	empty          *widget.Label
-	send           sendIntent
+	// focused is the last remembered group seen in a snapshot.
+	focused string
+	list    *widget.List
+	empty   *widget.Label
+	send    sendIntent
 }
 
 type proxyItem struct {
@@ -65,6 +68,8 @@ func newProxyPage(send sendIntent) *proxyPage {
 		if groupID, ok := p.groupOptions[label]; ok {
 			p.selectedGroupID = groupID
 			p.updateSelectedGroup()
+			// The service remembers the group and applies its stored automation.
+			p.send(ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: groupID})
 		}
 	})
 	p.automation = widget.NewCheck(localize.T("Enable group automation"), func(enabled bool) {
@@ -168,6 +173,13 @@ func (p *proxyPage) update(snapshot core.Snapshot) {
 	p.snapshot = snapshot
 	p.groupOptions = make(map[string]string, len(p.groups))
 	p.groupSelect.Options = make([]string, 0, len(p.groups))
+	// A changed remembered group wins over the current pick; an unchanged one never does.
+	if snapshot.FocusedGroup != p.focused {
+		p.focused = snapshot.FocusedGroup
+		if slices.ContainsFunc(p.groups, func(g core.GroupSnapshot) bool { return g.ID == p.focused }) {
+			p.selectedGroupID = p.focused
+		}
+	}
 	selectedExists := false
 	for _, group := range p.groups {
 		label := groupLabel(group)
