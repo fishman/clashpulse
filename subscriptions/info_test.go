@@ -213,3 +213,43 @@ proxy-groups:
 		t.Fatalf("usage = %+v", usage)
 	}
 }
+
+// The remainder is kept in state: a not-modified refresh with fresh headers
+// still derives used traffic from it, and both survive a restart.
+func TestRemainderAndUsageSurviveUnchangedRefreshAndRestart(t *testing.T) {
+	const total = int64(10) << 30
+	notModified := false
+	upload := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v1"`)
+		w.Header().Set("Subscription-Userinfo", fmt.Sprintf("upload=%d; download=0; total=%d", upload, total))
+		if notModified && r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = fmt.Fprintf(w, infoProfile, "1 GB", "长期有效")
+	}))
+	defer server.Close()
+	store, service := makeService(t, server,
+		func(_ context.Context, profile []byte) ([]byte, error) { return profile, nil },
+		func(context.Context, []byte) error { return nil })
+	if _, err := service.Add(config.Subscription{ID: "kept", URL: server.URL, Enabled: true, AllowHTTP: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Refresh(context.Background(), "kept"); err != nil {
+		t.Fatal(err)
+	}
+	notModified, upload = true, 1<<20
+	result, err := service.Refresh(context.Background(), "kept")
+	if want := (Usage{Upload: 1 << 20, Download: 9<<30 - 1<<20, Total: total}); err != nil || result.Usage == nil || *result.Usage != want {
+		t.Fatalf("304 usage = %+v, %v, want %+v", result.Usage, err, want)
+	}
+	reopened, err := NewStore(store.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := reopened.records["kept"]
+	if record.Usage == nil || *record.Usage != *result.Usage || record.Info == nil || record.Info.Total != 1<<30 {
+		t.Fatalf("not persisted: usage %+v info %+v", record.Usage, record.Info)
+	}
+}

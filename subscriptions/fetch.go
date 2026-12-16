@@ -158,6 +158,8 @@ func (s *Service) refresh(ctx context.Context, id string, supplied *config.Subsc
 			if stored, err := s.store.Profile(id); err == nil {
 				usage, _ = profileInfo(stored)
 			}
+		} else if usage != nil {
+			usage = mergeInfo(usage, record.Info) // the stored remainder still applies
 		}
 		if err := s.touch(id, checkedAt, response.ETag, response.LastModified, usage); err != nil {
 			return Result{}, err
@@ -173,6 +175,7 @@ func (s *Service) refresh(ctx context.Context, id string, supplied *config.Subsc
 		log.Printf("subscriptions: dropped %d unrecognised profile info line(s)", dropped)
 	}
 	usage = mergeInfo(usage, info)
+	s.store.setInfo(id, info)
 	profileHash := hashBytes(profile)
 	if record.Hash != "" && profileHash == record.Hash && (downloadOnly || !record.DownloadedOnly) {
 		if err := s.touch(id, checkedAt, response.ETag, response.LastModified, usage); err != nil {

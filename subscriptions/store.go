@@ -39,21 +39,23 @@ var ErrActivationCleanupPending = errors.New("subscriptions: activation committe
 // 0600 files. Snapshot generations are immutable and the record is the commit
 // pointer, so a failed promotion leaves the previous generation authoritative.
 type privateRecord struct {
-	Subscription         config.Subscription `json:"subscription"`
-	ETag                 string              `json:"etag,omitempty"`
-	LastModified         string              `json:"last_modified,omitempty"`
-	CheckedAt            time.Time           `json:"checked_at,omitempty"`
-	LastSuccess          time.Time           `json:"last_success,omitempty"`
-	LastFailureAt        time.Time           `json:"last_failure_at,omitempty"`
-	LastFailure          string              `json:"last_failure,omitempty"`
-	Usage                *Usage              `json:"usage,omitempty"`
-	Hash                 string              `json:"hash,omitempty"`
-	CandidateHash        string              `json:"candidate_hash,omitempty"`
-	DownloadedOnly       bool                `json:"downloaded_only,omitempty"`
-	AppliedHash          string              `json:"applied_hash,omitempty"`
-	AppliedProfileHash   string              `json:"applied_profile_hash,omitempty"`
-	AppliedCandidateHash string              `json:"applied_candidate_hash,omitempty"`
-	Active               bool                `json:"-"`
+	Subscription  config.Subscription `json:"subscription"`
+	ETag          string              `json:"etag,omitempty"`
+	LastModified  string              `json:"last_modified,omitempty"`
+	CheckedAt     time.Time           `json:"checked_at,omitempty"`
+	LastSuccess   time.Time           `json:"last_success,omitempty"`
+	LastFailureAt time.Time           `json:"last_failure_at,omitempty"`
+	LastFailure   string              `json:"last_failure,omitempty"`
+	Usage         *Usage              `json:"usage,omitempty"`
+	// Info is what the profile's own info lines last said (Total = remaining).
+	Info                 *Usage `json:"info,omitempty"`
+	Hash                 string `json:"hash,omitempty"`
+	CandidateHash        string `json:"candidate_hash,omitempty"`
+	DownloadedOnly       bool   `json:"downloaded_only,omitempty"`
+	AppliedHash          string `json:"applied_hash,omitempty"`
+	AppliedProfileHash   string `json:"applied_profile_hash,omitempty"`
+	AppliedCandidateHash string `json:"applied_candidate_hash,omitempty"`
+	Active               bool   `json:"-"`
 }
 
 type idLock struct {
@@ -405,16 +407,31 @@ func (s *Store) touchSuccess(id string, checkedAt time.Time, etag, lastModified 
 	if lastModified != "" {
 		record.LastModified = lastModified
 	}
+	changed := usage != nil && (record.Usage == nil || *record.Usage != *usage)
 	if usage != nil {
 		record.Usage = cloneUsage(usage)
 	}
 	record.LastFailureAt = time.Time{}
 	record.LastFailure = ""
-	if recovered && s.writeRecord(filepath.Join(s.dir, id), record) != nil {
+	if (recovered || changed) && s.writeRecord(filepath.Join(s.dir, id), record) != nil {
 		return false, ErrStore
 	}
 	s.records[id] = record
 	return recovered, nil
+}
+
+// setInfo keeps the latest profile info lines; nil forgets them.
+func (s *Store) setInfo(id string, info *Usage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.records[id]
+	if !ok || (record.Info == nil) == (info == nil) && (info == nil || *record.Info == *info) {
+		return
+	}
+	record.Info = cloneUsage(info)
+	if s.writeRecord(filepath.Join(s.dir, id), record) == nil {
+		s.records[id] = record
+	}
 }
 
 func (s *Store) touchFailure(id string, checkedAt time.Time, failure string) bool {
