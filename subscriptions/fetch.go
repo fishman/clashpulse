@@ -153,6 +153,12 @@ func (s *Service) refresh(ctx context.Context, id string, supplied *config.Subsc
 			s.recordFailure(id, checkedAt, ErrNoSnapshot)
 			return Result{}, ErrNoSnapshot
 		}
+		if usage == nil && record.Usage == nil {
+			// A 304 carries no body: recover usage from the stored one.
+			if stored, err := s.store.Profile(id); err == nil {
+				usage, _ = profileInfo(stored)
+			}
+		}
 		if err := s.touch(id, checkedAt, response.ETag, response.LastModified, usage); err != nil {
 			return Result{}, err
 		}

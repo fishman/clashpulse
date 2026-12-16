@@ -135,3 +135,38 @@ func TestRefreshHeaderWinsOverDisagreeingInfoItems(t *testing.T) {
 		t.Fatalf("usage = %+v, %v, want %+v", result.Usage, err, want)
 	}
 }
+
+func TestUnchangedRefreshBackfillsUsageFromStoredInfoItems(t *testing.T) {
+	notModified := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v1"`)
+		if notModified && r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = fmt.Fprintf(w, infoProfile, "1 GB", "长期有效")
+	}))
+	defer server.Close()
+	store, service := makeService(t, server,
+		func(_ context.Context, profile []byte) ([]byte, error) { return profile, nil },
+		func(context.Context, []byte) error { return nil })
+	if _, err := service.Add(config.Subscription{ID: "old", URL: server.URL, Enabled: true, AllowHTTP: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Refresh(context.Background(), "old"); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock() // a snapshot stored before info items were read
+	record := store.records["old"]
+	record.Usage = nil
+	store.records["old"] = record
+	store.mu.Unlock()
+	notModified = true
+	result, err := service.Refresh(context.Background(), "old")
+	if err != nil || result.Usage == nil || result.Usage.Total != 1<<30 {
+		t.Fatalf("refresh = %+v, %v", result, err)
+	}
+	if entries := service.List(); len(entries) != 1 || entries[0].Usage == nil || entries[0].Usage.Total != 1<<30 {
+		t.Fatalf("usage not stored: %+v", entries)
+	}
+}
