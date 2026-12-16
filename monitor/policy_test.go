@@ -91,7 +91,7 @@ func TestDecideDoesNotTrustSingleFastCandidateSample(t *testing.T) {
 	}
 }
 
-func TestDecideAllFailedBreakerAndManualOverride(t *testing.T) {
+func TestDecideAllFailedBreaker(t *testing.T) {
 	policy := testPolicy()
 	now := time.Unix(10, 0)
 	failed := []Sample{
@@ -101,31 +101,6 @@ func TestDecideAllFailedBreakerAndManualOverride(t *testing.T) {
 	decision := Decide(policy, testGroup(), failed, now)
 	if decision.Switch || decision.Reason != ReasonAllCandidatesFailed {
 		t.Fatalf("all-failed decision = %+v", decision)
-	}
-
-	state := testGroup()
-	state.ManualOverride = true
-	decision = Decide(policy, state, failed, now)
-	if decision.Switch || decision.Reason != ReasonManualOverride {
-		t.Fatalf("manual override decision = %+v", decision)
-	}
-}
-
-func TestDecideCooldownBoundary(t *testing.T) {
-	policy := testPolicy()
-	now := time.Unix(100, 0)
-	state := testGroup()
-	state.LastSwitchAt = now.Add(-policy.Cooldown)
-	var samples []Sample
-	for i := int64(1); i <= 3; i++ {
-		samples = append(samples,
-			testSample(policy, "auto", "alpha", 900*time.Millisecond, i),
-			testSample(policy, "auto", "beta", 500*time.Millisecond, i),
-		)
-	}
-	decision := Decide(policy, state, samples, now)
-	if !decision.Switch {
-		t.Fatalf("cooldown should expire at its exact boundary: %+v", decision)
 	}
 }
 

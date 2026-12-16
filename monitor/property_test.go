@@ -34,17 +34,46 @@ func randStreams(r *rand.Rand, proxy string) []StreamSample {
 	return out
 }
 
-func randState(r *rand.Rand) GroupState {
+var propNow = time.Unix(1000, 0)
+
+func randState(r *rand.Rand, cooldown time.Duration) GroupState {
 	proxies := propNames[:2+r.Intn(len(propNames)-1)]
 	state := GroupState{Group: "g", Selected: proxies[r.Intn(len(proxies))], Proxies: proxies, ProbeEnabled: true, AutomationEnabled: r.Intn(5) != 0, ManualOverride: r.Intn(6) == 0, SwitchInFlight: r.Intn(8) == 0}
-	if r.Intn(3) == 0 {
+	switch r.Intn(4) {
+	case 0:
 		state.LastSwitchAt = time.Unix(int64(900+r.Intn(200)), 0)
+	case 1: // exactly one cooldown ago: the boundary
+		state.LastSwitchAt = propNow.Add(-cooldown)
 	}
 	return state
 }
 
+// guardReason is the independent statement of the guard order: manual
+// override, automation off, switch in flight, then cooldown (expiring exactly
+// at its boundary).
+func guardReason(state GroupState, policy Policy, now time.Time) string {
+	switch {
+	case state.ManualOverride:
+		return ReasonManualOverride
+	case !state.AutomationEnabled:
+		return ReasonAutomationDisabled
+	case state.SwitchInFlight:
+		return ReasonSwitchInFlight
+	case state.LastSwitchAt.After(now) || !state.LastSwitchAt.IsZero() && now.Sub(state.LastSwitchAt) < policy.Cooldown:
+		return ReasonCooldown
+	}
+	return ""
+}
+
 func checkDecision(t *testing.T, name string, seed int64, state GroupState, policy Policy, now time.Time, d Decision) {
 	t.Helper()
+	want := guardReason(state, policy, now)
+	if want != "" && (d.Switch || d.Reason != want) {
+		t.Fatalf("%s seed %d: guard %q gave %+v", name, seed, want, d)
+	}
+	if want == "" && slices.Contains([]string{ReasonManualOverride, ReasonAutomationDisabled, ReasonSwitchInFlight, ReasonCooldown}, d.Reason) {
+		t.Fatalf("%s seed %d: guard reason %q with no guard active", name, seed, d.Reason)
+	}
 	if !d.Switch {
 		return
 	}
@@ -68,7 +97,7 @@ func TestPropertyDecisionsRespectGuardsAndMembership(t *testing.T) {
 		policy.Cooldown = time.Duration(r.Intn(300)) * time.Second
 		for _, kind := range []string{SwitchLowestLatency, SwitchFailover} {
 			policy.SwitchPolicy = kind
-			state := randState(r)
+			state := randState(r, policy.Cooldown)
 			var latency []Sample
 			streams := map[string][]StreamSample{}
 			for _, p := range state.Proxies {
@@ -79,7 +108,7 @@ func TestPropertyDecisionsRespectGuardsAndMembership(t *testing.T) {
 			checkDecision(t, kind, seed, state, policy, now, Decide(policy, state, latency, now))
 		}
 		policy.SwitchPolicy = SwitchSteadyStream
-		state := randState(r)
+		state := randState(r, policy.Cooldown)
 		var latency []Sample
 		streams := map[string][]StreamSample{}
 		for _, p := range state.Proxies {
@@ -101,7 +130,7 @@ func TestPropertyDecisionsRespectGuardsAndMembership(t *testing.T) {
 func TestPropertyStreamTargets(t *testing.T) {
 	for seed := int64(0); seed < propertyRuns; seed++ {
 		r := rand.New(rand.NewSource(seed))
-		state := randState(r)
+		state := randState(r, 0)
 		state.AutomationEnabled = r.Intn(4) != 0
 		history := map[string]map[string][]Sample{"g": {}}
 		members := map[string]bool{}

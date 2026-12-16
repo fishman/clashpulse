@@ -63,28 +63,6 @@ func TestDecideSteadyBreaksTiesByThroughputThenLatency(t *testing.T) {
 	}
 }
 
-func TestDecideSteadyHonorsCommonGuards(t *testing.T) {
-	policy := steadyPolicy()
-	broken := pulls("alpha", StreamReset, StreamReset, StreamReset)
-	good := pulls("beta", StreamSuccess, StreamSuccess, StreamSuccess)
-	state := testGroup()
-	state.ManualOverride = true
-	if d := DecideSteady(policy, state, nil, map[string][]StreamSample{"alpha": broken, "beta": good}, time.Unix(200, 0)); d.Switch || d.Reason != ReasonManualOverride {
-		t.Fatalf("manual override: %+v", d)
-	}
-	state = testGroup()
-	state.LastSwitchAt = time.Unix(190, 0)
-	policy.Cooldown = time.Minute
-	if d := DecideSteady(policy, state, nil, map[string][]StreamSample{"alpha": broken, "beta": good}, time.Unix(200, 0)); d.Switch || d.Reason != ReasonCooldown {
-		t.Fatalf("cooldown: %+v", d)
-	}
-	policy.Cooldown = 0
-	allBroken := pulls("beta", StreamSuccess, StreamSuccess, StreamReset)
-	if d := DecideSteady(policy, testGroup(), nil, map[string][]StreamSample{"alpha": broken, "beta": allBroken}, time.Unix(200, 0)); d.Switch || d.Reason != ReasonAllCandidatesFailed {
-		t.Fatalf("all failed: %+v", d)
-	}
-}
-
 // The failover rule is the floor under steady_stream: a dead selected node
 // must not wait for stream rounds.
 func TestDecideUnderSteadyStreamLeavesDeadNodeOnLatency(t *testing.T) {
@@ -186,17 +164,6 @@ func TestDecideSteadySpeedPathPicksFastestThenLatencyThenName(t *testing.T) {
 	delete(streams, "delta")
 	if d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0)); d.New != "gamma" {
 		t.Fatalf("faster candidate not chosen: %+v", d)
-	}
-}
-
-func TestDecideSteadySpeedPathHonorsCooldown(t *testing.T) {
-	policy := steadyPolicy()
-	policy.Cooldown = time.Minute
-	state := confirmed(testGroup(), "beta")
-	state.LastSwitchAt = time.Unix(190, 0)
-	streams := map[string][]StreamSample{"alpha": speedPulls("alpha", 348, ok3...), "beta": speedPulls("beta", 526, ok3...)}
-	if d := DecideSteady(policy, state, nil, streams, time.Unix(200, 0)); d.Switch || d.Reason != ReasonCooldown {
-		t.Fatalf("cooldown: %+v", d)
 	}
 }
 
