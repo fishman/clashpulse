@@ -17,7 +17,7 @@ import (
 
 const (
 	// ProtocolVersion is negotiated in the first frame on every connection.
-	ProtocolVersion uint16 = 15
+	ProtocolVersion uint16 = 16
 	// MaxFrameSize bounds both incoming and outgoing JSON frames.
 	MaxFrameSize = 1 << 20
 )
@@ -39,6 +39,7 @@ const (
 	CommandReloadConfiguration  CommandKind = "reload_configuration"
 	CommandUpdateConfiguration  CommandKind = "update_configuration"
 	CommandManualProbe          CommandKind = "manual_probe"
+	CommandFocusGroup           CommandKind = "focus_group"
 	CommandSelectGroup          CommandKind = "select_group"
 	CommandSetAutomation        CommandKind = "set_automation"
 	CommandRefreshSubscription  CommandKind = "refresh_subscription"
@@ -309,7 +310,7 @@ func (c Command) validate() error {
 		if c.Config.Binary != nil && !validBinaryIntent(*c.Config.Binary) {
 			return errors.New("invalid binary selection")
 		}
-	case CommandManualProbe:
+	case CommandManualProbe, CommandFocusGroup:
 		if !validID(c.GroupID) || c.ChoiceID != "" || c.Config != nil || c.Automation != nil || hasOtherTarget("") {
 			return errors.New("invalid probe command")
 		}

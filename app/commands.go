@@ -121,6 +121,8 @@ func (s *runtimeService) execute(ctx context.Context, cmd ipc.Command) error {
 			return fmt.Errorf("filter is not configured")
 		}
 		return s.refreshResourceIDs(ctx, []string{resourceID})
+	case ipc.CommandFocusGroup:
+		return s.focusGroup(ctx, cmd.GroupID)
 	case ipc.CommandManualProbe:
 		if s.monitor == nil {
 			return fmt.Errorf("monitor is unavailable")

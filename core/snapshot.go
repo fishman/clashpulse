@@ -390,7 +390,9 @@ type Snapshot struct {
 	ActiveSource   string
 	ServiceRunning bool
 	// ShowRevision grows on each show request; a window raises itself on change.
-	ShowRevision    uint64
+	ShowRevision uint64
+	// FocusedGroup is the remembered group the Proxies page opens on.
+	FocusedGroup    string
 	ConfigOverrides []ConfigOverrideSnapshot
 	Groups          []GroupSnapshot
 	Proxies         []ProxySnapshot

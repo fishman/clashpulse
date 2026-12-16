@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,7 +44,7 @@ func TestSelectStoresAutomationOffAndProxyPrivately(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(h.stateDir, "groups.json"))
-	if got := readGroups(t, h); got != `{"select-main":{"automation":false,"selected":"node-b"}}` || err != nil || info.Mode().Perm() != 0o600 {
+	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":false,"selected":"node-b"}}}` || err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("groups.json = %q, %v, %v", got, err, info)
 	}
 }
@@ -58,13 +59,13 @@ func TestAutomationChangesAreStoredPerGroupAndClearThePick(t *testing.T) {
 	if err := h.service.setGroupAutomation(group.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := readGroups(t, h); got != `{"select-main":{"automation":true}}` {
+	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":true}}}` {
 		t.Fatalf("after automation on: %q", got)
 	}
 	if err := h.service.setGroupAutomation(group.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := readGroups(t, h); got != `{"select-main":{"automation":false}}` {
+	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":false}}}` {
 		t.Fatalf("after automation off: %q", got)
 	}
 }
@@ -80,7 +81,7 @@ func TestNonSelectGroupsAreNeverStored(t *testing.T) {
 
 func TestFreshStartRestoresStoredAutomationAndSelection(t *testing.T) {
 	h := newStaticRuntime(t)
-	seedGroups(t, h, `{"select-main":{"automation":false,"selected":"node-b"}}`)
+	seedGroups(t, h, `{"groups":{"select-main":{"automation":false,"selected":"node-b"}}}`)
 	h.activate(t)
 	group := h.service.snapshot.Groups[0]
 	if group.Selected != opaqueID("node-b") || group.AutomationEnabled || !h.service.manualOverride[group.ID] || len(restoreLines(h)) != 0 {
@@ -90,7 +91,7 @@ func TestFreshStartRestoresStoredAutomationAndSelection(t *testing.T) {
 
 func TestFreshStartRestoresStoredAutomationOn(t *testing.T) {
 	h := newStaticRuntime(t)
-	seedGroups(t, h, `{"select-main":{"automation":true}}`)
+	seedGroups(t, h, `{"groups":{"select-main":{"automation":true}}}`)
 	h.activate(t)
 	if !h.service.automation[opaqueID("select-main")] {
 		t.Fatal("stored automation flag not restored")
@@ -99,7 +100,7 @@ func TestFreshStartRestoresStoredAutomationOn(t *testing.T) {
 
 func TestStoredGroupOrProxyThatIsGoneIsSkippedWithOneLineEach(t *testing.T) {
 	h := newStaticRuntime(t)
-	seedGroups(t, h, `{"gone-group":{"automation":true,"selected":"node-b"},"select-main":{"automation":false,"selected":"vanished"}}`)
+	seedGroups(t, h, `{"groups":{"gone-group":{"automation":true,"selected":"node-b"},"select-main":{"automation":false,"selected":"vanished"}}}`)
 	h.activate(t)
 	if got := h.service.snapshot.Groups[0].Selected; got != opaqueID("node-a") {
 		t.Fatalf("selected = %q, want the default", got)
@@ -132,7 +133,53 @@ func TestAutoFastestStoresAutomationOfSelectGroups(t *testing.T) {
 	if err := h.service.execute(h.ctx, ipc.Command{Kind: ipc.CommandSetAutoFastest, Automation: &ipc.AutomationSetting{Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := readGroups(t, h); got != `{"select-main":{"automation":true}}` {
+	if got := readGroups(t, h); got != `{"groups":{"select-main":{"automation":true}}}` {
 		t.Fatalf("groups.json = %q", got)
+	}
+}
+
+func TestFocusedGroupIsStoredAndRestoredOnStart(t *testing.T) {
+	h := newStaticRuntime(t)
+	h.activate(t)
+	group := h.service.snapshot.Groups[0]
+	if err := h.service.execute(h.ctx, ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: group.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(readGroups(t, h), `"last":"select-main"`) || h.service.snapshot.FocusedGroup != group.ID {
+		t.Fatalf("groups.json = %q, focused %q", readGroups(t, h), h.service.snapshot.FocusedGroup)
+	}
+	fresh := newStaticRuntime(t)
+	seedGroups(t, fresh, `{"last":"select-main","groups":{}}`)
+	fresh.activate(t)
+	if got := fresh.service.snapshot.FocusedGroup; got != opaqueID("select-main") {
+		t.Fatalf("focused group after a fresh start = %q", got)
+	}
+}
+
+// Choosing a group applies its stored automation at once, with no node pressed.
+func TestFocusingAGroupAppliesItsStoredAutomation(t *testing.T) {
+	h := newStaticRuntime(t)
+	h.activate(t)
+	group := h.service.snapshot.Groups[0]
+	if h.service.automation[group.ID] {
+		t.Fatal("setup: automation already on")
+	}
+	seedGroups(t, h, `{"groups":{"select-main":{"automation":true}}}`)
+	if err := h.service.execute(h.ctx, ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: group.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if !h.service.automation[group.ID] || !slices.Contains(h.service.store.Snapshot().Monitor.AutomatedGroups, group.ID) {
+		t.Fatal("stored automation did not take effect on focus")
+	}
+}
+
+func TestFocusIgnoresUnknownGroups(t *testing.T) {
+	h := newStaticRuntime(t)
+	h.activate(t)
+	if err := h.service.execute(h.ctx, ipc.Command{Kind: ipc.CommandFocusGroup, GroupID: opaqueID("nope")}); err != nil {
+		t.Fatal(err)
+	}
+	if h.service.snapshot.FocusedGroup != "" {
+		t.Fatal("focused an unknown group")
 	}
 }
